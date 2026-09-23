@@ -1,0 +1,8 @@
+tests/run_tests
+build/
+*.o
+*.gcda
+*.gcno
+coverage.xml
+.idea/
+.vscode/

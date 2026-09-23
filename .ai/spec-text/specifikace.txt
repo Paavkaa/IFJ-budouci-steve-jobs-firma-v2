@@ -1,0 +1,1205 @@
+     Specifikace jazyků IFJ26 a IFJcode26 (IFJ/IAL 2026/2027)
+                                Ondřej Ondryáš, Zbyněk Křivka
+
+Obsah
+1 Popis jazyka IFJ26                                                                           2
+  1.1 Lexikální jednotky . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .     2
+  1.2 Odsazení, konce příkazů a čárky . . . . . . . . . . . . . . . . . . . . . . . . . .      3
+  1.3 Datové typy . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .    4
+2 Struktura programu                                                                           4
+  2.1 Blok . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .   5
+  2.2 Proměnné a rozsahy platnosti . . . . . . . . . . . . . . . . . . . . . . . . . . . .     5
+  2.3 Definice a volání funkcí . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .   6
+  2.4 Podmíněný příkaz . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .     7
+  2.5 Cyklus while . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .     7
+3 Výrazy                                                                                        7
+4 Vestavěné funkce                                                                             8
+  4.1 Doporučení k testování – kompatibilita se Scalou . . . . . . . . . . . . . . . . .       9
+5 Rozšíření                                                                                    10
+  5.1 FUNEXP – funkce ve výrazech . . . . . . . . . . . . . . . . . . . . . . . . . . .        10
+  5.2 BOOLTHEN – pravdivostní hodnoty . . . . . . . . . . . . . . . . . . . . . . . .          10
+  5.3 CONTROL – rozšířené řídicí struktury . . . . . . . . . . . . . . . . . . . . . . .       11
+  5.4 VALMEM – členy hodnot . . . . . . . . . . . . . . . . . . . . . . . . . . . . .          12
+  5.5 ALGEBDT – sjednocení, součiny a match . . . . . . . . . . . . . . . . . . . . .          12
+  5.6 INTERPOLATEDS – interpolované řetězce . . . . . . . . . . . . . . . . . . . .            13
+  5.7 LAMBDAS – jednoduché anonymní funkce, funkce vyššího řádu . . . . . . . . .              14
+  5.8 LISTS – seznamy . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .      15
+  5.9 EXTKW – uživatelské rozšiřující metody . . . . . . . . . . . . . . . . . . . . .         16
+  5.10 PARAMLISTS – funkce s větším množstvím seznamů parametrů . . . . . . . . .              17
+6 Přehled chybových návratových kódů                                                           18
+7 Cílový jazyk IFJcode26                                                                       18
+  7.1 Hodnoticí interpret ic26int . . . . . . . . . . . . . . . . . . . . . . . . . . . .      18
+  7.2 Paměťový model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .     19
+  7.3 Datové typy . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .    19
+  7.4 Instrukční sada . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .    20
+
+
+Úvod
+Vaším cílem v tomto projektu je implementovat překladač z kódu ve zdrojovém jazyce IFJ26 do
+cílového jazyka IFJcode26. Tento dokument obsahuje specifikaci obou jazyků.
+Při implementaci a odevzdávání se nezapomeňte řídit pokyny v hlavním zadání Ş.
+V tomto dokumentu jsou klíčová slova sázena tučně.
+
+
+
+
+                                                1
+1 Popis jazyka IFJ26
+Jazyk IFJ26 je zjednodušenou podmnožinou jazyka Scala 3.8.41 , což je multiparadigmatický ja-
+zyk s prvky objektově orientovaného a funkcionálního programování. IFJ26 je silně a staticky
+typovaný, podporuje odvozování typů, modifikovatelné i nemodifikovatelné proměnné, uživatel-
+ské funkce a základní strukturované řízení toku programu. Na velikosti písmen v identifikátorech
+a klíčových slovech záleží (tzv. case-sensitive jazyk).
+Není-li výslovně uvedeno jinak, je každá konstrukce IFJ26 současně platnou konstrukcí jazyka
+Scala 3.8.4 (nedojde-li např. ke kolizi s klíčovým slovem jazyka Scala) a má obdobnou sémantiku.
+Scala je však výrazně bohatší jazyk; přijetí programu překladačem Scala proto neznamená, že jde
+o platný program v IFJ26.
+
+1.1 Lexikální jednotky
+Zdrojové programy a řetězce v testech budou používat pouze znaky ASCII.
+  • Identifikátor je neprázdná posloupnost písmen anglické abecedy (malých i velkých), číslic
+    a znaku podtržítka (’_’), která začíná písmenem nebo podtržítkem. Samotné podtržítko ne-
+    ní identifikátor a využito bude v rozšířeních.
+      Identifikátory zapsané v obrácených apostrofech, operátorové identifikátory ani znaky Unicode
+      v identifikátorech nejsou v IFJ26 podporovány.
+  • V jazyce mají speciální význam tato klíčová slova a nelze je použít jako identifikátory:
+             def         do      Double    else              if    import    Int      return
+             String      then    Unit      val               var   while
+             Boolean     case    class     extension         for   List      match    type
+      Klíčová slova uvedená pod čarou mají speciální význam pouze v určitých rozšířeních; v základ-
+      ním zadání je vhodné je na místě identifikátoru nepřijímat, ale váš překladač na tyto situace
+      nebude testován.
+  • Celočíselný literál typu Int je zápis číselné hodnoty v desítkové soustavě. Kladná část literálu
+    je tvořena číslicemi, mezi dvěma číslicemi smí obsahovat podtržítka, např. 1_000_000. Ne-
+    nulový literál nesmí začínat nulou. Záporný zápis je tvořen unárním operátorem ’-’ (ASCII
+    45) a kladnou částí literálu.
+      Jiné číselné soustavy a sufix L nejsou podporovány. Unární ’+’ je možné podporovat, ale nebu-
+      de testováno. Literál obecně odpovídá svým rozsahem typu int z cílového jazyka IFJcode26,
+      není nutné provádět kontrolu na rozsah literálu, kterou dělá Scala. Chování při pod-/přetečení
+      nebude testováno.
+  • Desetinný literál typu Double má podobu:
+      [celá část] . {desetinná část} [exponent]       nebo         {celá část} {exponent}
+      Celá část a desetinná část jsou sekvence číslic. [] značí, že daná část může chybět; {} značí,
+      že je povinná.
+      Exponent začíná znakem e nebo E, za kterým může následovat znaménko a musí následovat
+      alespoň jedna číslice. Číslice mohou být odděleny podtržítky stejně jako u celočíselného lite-
+      rálu. Literál může ve všech případech končit nepovinnou příponou d nebo D. Rozsah a přesnost
+      odpovídají typu IEEE 754 binary64, resp. typu float v IFJcode26. Sufixy f a F podporovány
+      nejsou.
+  1
+      Scala 3: https://docs.scala-lang.org/scala3/.
+
+
+                                                  2
+  • Řetězcový literál typu String je ohraničen dvojitými uvozovkami ’"’ (ASCII 34) a nesmí
+    obsahovat skutečný znak konce řádku. Podporovány jsou escape sekvence \\, \", \n, \r a \t.
+    Žádné další escape sekvence nejsou součástí IFJ26.
+  • Víceřádkový řetězcový literál je ohraničen trojicí dvojitých uvozovek ’"""’. Obsahuje doslova
+    všechny znaky mezi ohraničeními, včetně znaků nového řádku; escape sekvence se v něm
+    nevyhodnocují. Například v kódu
+     val x = """A
+       hoj s\nvete
+        """
+
+
+    bude hodnota x ekvivalentní s jednořádkovým literálem "A\n       hoj s\\nvete\n          ".
+  • Literál hodnoty typu Unit (viz sekci 1.3 níže) se zapisuje ().
+  • Řádkový komentář začíná dvojicí lomítek // a končí s koncem řádku. Obsah komentáře je
+    ignorován. Pro účely syntaktické analýzy je komentář posuzován jako jeden konec řádku.
+  • Blokový komentář je ohraničen dvojicemi /* a */; blokové komentáře mohou být vnořené.
+    Pokud uvnitř blokového komentáře není žádný znak nového řádku, komentář se chová jako je-
+    den bílý znak (odděluje tokeny). V opačném případě se chová jako jeden konec řádku a za jeho
+    koncem nesmí být další tokeny (očekává se zde konec řádku, kterému mohou předcházet jen
+    bílé znaky).
+Neznámý znak, literál mimo povolený rozsah, neukončený řetězec či komentář (vč. vnořeného)
+a chybná escape sekvence vedou na lexikální chybu 1.
+
+1.2 Odsazení, konce příkazů a čárky
+Fyzickým řádkem se rozumí sekvence znaků zakončená znakem LF (ASCII 10), příp. koncem
+souboru (EOF). Logickým řádkem je sekvence znaků zakončená znakem LF (nebo EOF) mimo
+závorky, víceřádkové řetězcové literály a blokové komentáře. Znak LF uvnitř závorek se považuje
+za bílý znak, ale nemá funkci konce řádku ve smyslu syntaxe. Fyzické řádky, které jsou pouze
+prázdné, obsahují jen bílé znaky či komentáře, jsou ignorovány.
+IFJ26 nepodporuje složené závorky pro ohraničení bloků. Bloky jsou vymezeny výhradně odsaze-
+ním. Pro odsazení se používají pouze mezery (tabulátor na začátku neprázdného řádku je lexikální
+chyba 1). Prázdné řádky a řádky tvořené jen bílými znaky nemění aktuální úroveň odsazení. Míra
+odsazení logického řádku se určí jako počet mezer na začátku jeho prvního fyzického řádku. Uvnitř
+závorek musí po fyzickém konci řádku být následující řádek odsazen více než začátek příslušného
+logického řádku.
+Každý logický řádek obsahuje jeden příkaz (příp. více příkazů oddělených středníkem), definici
+funkce, anotaci @main, prolog, v rozšířeních dále jednu větev case nebo jeden generátor či stráž
+příkazu for. Neukončený výraz nemůže pokračovat na dalším logickém řádku. Logický řádek
+nemůže začínat operátorem.
+Po hlavičce syntaktické konstrukce, která umožňuje otevřít blok, následuje znak konce řádku. Blok
+poté začíná na dalším logickém řádku, který musí být odsazen více než logický řádek s hlavičkou.
+Všechny příkazy uvnitř bloku pak mají stejné odsazení. Bloky nemohou být prázdné a nemohou
+začínat uvnitř závorek.
+Příkazy jsou odděleny buď tak, že leží na samostatných logických řádcích, nebo uvnitř jednoho
+logického řádku středníkem (který je tak v roli separátoru). Za posledním příkazem bloku nebo
+
+
+                                                3
+před koncem souboru není další oddělovač nutný.
+Za poslední položkou neprázdného seznamu parametrů, argumentů, prvků seznamu nebo atributů
+datové třídy je povolena koncová čárka, pouze pokud je následujícím tokenem uzavírací závorka
+a mezi čárkou a touto závorkou je znak konce řádku. Mezi nimi mohou být pouze bílé znaky
+a komentáře.
+
+1.3 Datové typy
+Jazyk podporuje v základním zadání právě následující typy:
+Int 32bitové celé číslo se znaménkem. Celočíselné operace mají stejnou sémantiku přetečení jako
+      Scala.
+Double 64bitové desetinné číslo dle IEEE 754.
+
+String nemodifikovatelný řetězec znaků; v IFJ26 se uvažují pouze znaky ASCII.
+
+Unit typ s jedinou skutečnou hodnotou (). Obvykle se využívá jako návratový typ funkce, která
+      nevrací žádnou smysluplnou hodnotu (obdobně jako void v jazyce C). Lze jej však použít
+      i jako typ proměnné či parametru.
+Interně existuje také typ Boolean, který reprezentuje hodnotu relačních výrazů v podmínkách
+(viz také sekci 3). V základním zadání jej však nelze použít jako typ proměnné či parametru. Jako
+plnohodnotný typ jazyka je dostupný až v rozšíření BOOLTHEN.
+IFJ26 provádí jedinou implicitní konverzi: rozšíření Int na Double. Opačná implicitní konver-
+ze neexistuje (použití hodnoty typu Double na místě očekávajícím hodnotu typu Int povede na
+typovou chybu 6).
+
+
+2 Struktura programu
+Program začíná povinným prologem:
+ import ifj26.*
+
+
+Před prologem mohou být pouze bílé znaky a komentáře. Prolog musí být uveden právě jednou
+a musí mít přesně uvedený tvar (s libovolnými bílými znaky mezi tokeny). Pro překladač IFJ26
+nemá tento řádek sémantický význam; při překladu překladačem Scala zpřístupní kompatibilní
+implementace vestavěných funkcí. Absence prologu povede na syntaktickou chybu 2.
+Za prologem následují pouze definice funkcí na nejvyšší úrovni (viz sekci 2.3).
+
+Vstupní funkce: Právě jedna funkce musí být označena anotací @main. Znak @ se v jiném kon-
+textu nepoužívá, mezi ním a klíčovým slovem main nesmí být žádný znak. Anotace může být na
+samostatném řádku nebo na stejném řádku s klíčovým slovem def. Identifikátor vstupní funkce je
+libovolný platný identifikátor. Vstupní funkce nesmí mít žádný parametr a její výsledný typ musí
+být Unit. Chybějící vstupní funkce vede na chybu 3, více vstupních funkcí na chybu 4, přítomnost
+parametru na chybu 5 a jiný návratový typ na chybu 6.
+
+
+
+
+                                                4
+ import ifj26.*
+
+ def factorial(n: Int): Int =
+   var result = 1
+   var i: Int = n // uvedení typu je nepovinné
+   while i > 1 do
+     result = result * i
+     i = i - 1
+   result // poslední výraz v těle funkce určí návratovou hodnotu
+
+ @main def runFoo(): Unit =
+   val n = readInt()
+   val result = factorial(n)
+   print(result)
+   print("\n")
+
+
+
+2.1 Blok
+Blok je odsazená sekvence otevřená na místě povoleném syntaxí (např. za hlavičkou funkce, pod-
+mínky, cyklu). Obsahem bloku jsou příkazy. Příkazy se v bloku provádějí postupně shora dolů.
+Jazyk dle základního zadání obsahuje příkazy definice proměnné, přiřazení, volání funkce, návratu
+z funkce, podmíněný příkaz if a cyklus while. Příkazem je také samostatně stojící vyhodnocení
+výrazu.
+Blok musí mít vždy tělo. Pro zápis bloku, který neobsahuje žádný efektivní příkaz, je možné jako
+tělo využít např. výraz tvořený samostatným literálem ():
+ if x < 5 then
+   print("prilis malo")
+ else
+   ()
+
+
+
+2.2 Proměnné a rozsahy platnosti
+Příkaz definice proměnné: Nemodifikovatelná proměnná se definuje klíčovým slovem val, mo-
+difikovatelná klíčovým slovem var. Inicializace je vždy povinná:
+           val id [: typ] = výraz-nebo-volání        var id [: typ] = výraz-nebo-volání
+
+Proměnnou je v základním zadání možné inicializovat výrazem (viz sekci 3) nebo voláním funkce
+(viz sekci 2.3). Není-li uveden typ, staticky se odvodí z typu inicializace. Nelze-li jej jednoznačně
+odvodit, nastane chyba 6. Je-li typ uveden, musí s ním být výsledek inicializace kompatibilní.
+Příkaz přiřazení má tvar:
+                                      id = výraz-nebo-volání
+Levá strana musí označovat dříve definovanou modifikovatelnou proměnnou (jinak chyba 7).
+Typ proměnné je po celou dobu její platnosti neměnný. Pokus o přiřazení hodnoty jiného typu
+povede na chybu 6.
+Lokální proměnná je viditelná od místa definice do konce bloku a ve všech jeho podblocích. V pod-
+bloku lze překrýt (angl. shadowing) proměnnou nadřazeného bloku novou definicí stejného jména.
+
+
+
+                                                 5
+Opakovaná definice ve stejném bloku vede na chybu 4. Použití proměnné před definicí nebo mimo
+její rozsah vede na chybu 3.
+
+2.3 Definice a volání funkcí
+Funkce se deklaruje a zároveň definuje buď v jednořádkovém tvaru:
+                   def id (parametry) [: návratový-typ] = výraz-nebo-volání
+
+nebo ve víceřádkovém tvaru:
+                              def id (parametry) [: návratový-typ] =
+                                  odsazený-blok
+Každý formální parametr má tvar id : typ. Parametry jsou odděleny čárkami (viz také sekci 1.2),
+jsou předávány hodnotou a v těle se chovají jako nemodifikovatelné lokální proměnné. Návratový
+typ v některých případech není nutné uvádět (viz níže).
+Přetěžování funkcí (angl. overloading) není podporováno; dvě definice stejného jména vedou na
+chybu 4.
+Funkci je možné volat před její lexikální definicí, podporována je i vzájemná rekurze.
+
+Návratový typ a návratová hodnota
+Poslední příkaz bloku je poslední příkaz zapsaný přímo v daném bloku (nikoli uvnitř jeho podblo-
+ků). Platí následující pravidla:
+   1. Příkaz návratu z funkce return výraz-nebo-volání ihned ukončí funkci s uvedenou hod-
+      notou, a to i z vnořené větve či cyklu. Samostatný return vrací () a je povolen pouze ve
+      funkci s explicitním návratovým typem Unit.
+   2. Není-li proveden return, funkce vrátí výsledek svého těla. Výsledkem jednořádkového těla
+      je hodnota jeho výrazu či volání; výsledkem bloku zakončeného výrazem či voláním je hod-
+      nota tohoto posledního příkazu. Blok zakončený definicí proměnné, přiřazením nebo cyklem
+      má výsledek () (typu Unit). Hodnoty z těla cyklu se nepřenášejí do výsledku nadřazeného
+      bloku.
+   3. Není-li if výrazem (viz rozšíření CONTROL), může jím tělo funkce končit pouze tehdy,
+      pokud:
+        • je návratový typ explicitně Unit;
+        • nebo všechny větve končí návratem return;
+        • nebo návratový typ není uveden a výsledky všech větví jsou typu Unit (odvodí se Unit).
+      Končí-li větev dalším if, stejná podmínka se ověří rekurzivně v jeho větvích. Chybějící
+      else v rozšíření BOOLTHEN se pro toto posouzení chová jako větev s ().
+
+   4. Ve funkci, která má v hlavičce explicitně uvedený návratový typ Unit, se návratová hodnota
+      (určená dle kteréhokoliv pravidla) běžně vyhodnotí, ale zahodí a funkce vrací (). (To platí
+      i pro return!) Jinak musí být každá explicitně i implicitně vracená hodnota kompatibilní
+      s návratovým typem.
+Návratový typ musí být explicitně uveden v hlavičce, pokud dochází k přímé či nepřímé rekurzi
+nebo pokud se kdekoliv v těle funkce vyskytuje return. Jinak uveden být nemusí, pak se odvodí
+z výsledku těla podle pravidel výše.
+
+
+                                                  6
+Porušení těchto pravidel je typová chyba 6. Kontroly platí i pro nedosažitelný kód.
+
+Příkaz volání funkce
+Volání funkce má podobu:
+                                     id ( seznam-argumentů )
+V základním zadání (bez rozšíření FUNEXP) je seznam argumentů tvořen pouze termy, tedy li-
+terály nebo identifikátory proměnných (ne výrazy). Jejich počet a typy musí odpovídat signatuře
+funkce. Volání tedy v základním zadání může:
+  • stát samostatně jako příkaz (výsledek se zahodí, příp. použije jako návratová hodnota ve volající
+    funkci, pokud je posledním provedeným příkazem),
+  • inicializovat proměnnou,
+  • tvořit pravou stranu příkazu přiřazení,
+  • tvořit tělo jednořádkové funkce,
+  • vystupovat jako hodnota v příkazu návratu z funkce return.
+V základním zadání nelze použít volání funkce uvnitř výrazů. Vizte také rozšíření FUNEXP.
+
+2.4 Podmíněný příkaz
+ if podmínka then
+   odsazený-blok-větve-1
+ else
+   odsazený-blok-větve-2
+
+
+Podmínka musí být relační výraz s výsledkem typu Boolean. Pokud je pravdivý, provede se první
+blok, jinak druhý. Část else je v základním zadání povinná. Obě větve vytvářejí samostatné roz-
+sahy platnosti. Klíčové slovo else musí ležet na samostatném logickém řádku, který je odsazen
+stejně jako otevírající řádek s if.
+V základním zadání nelze if použít jako výraz. Vizte také rozšíření BOOLTHEN a CONTROL.
+
+2.5 Cyklus while
+ while podmínka do
+   tělo-cyklu
+
+
+Před každou iterací se vyhodnotí relační výraz podmínka. Je-li pravdivý, provede se tělo a vyhod-
+nocení se opakuje. Tělo tvoří samostatný rozsah platnosti.
+
+
+3 Výrazy
+Výrazy jsou tvořeny termy (literály či identifikátory proměnných), kulatými závorkami, unárními
+a binárními operátory. V základním zadání není možné uvnitř výrazu volat funkce (viz rozšíření
+FUNEXP). V rámci sémantické analýzy vstupního programu jsou prováděny silné typové kontroly.
+
+
+
+
+                                                 7
+Podporovány jsou následující operátory (od nejvyšší priority):
+                                 Priorita     Operátory        Asociativita
+                                    1         unární +2 , -        pravá
+                                    2         *, /                  levá
+                                    3         +, -                  levá
+                                    4         <, <=, >, >=    bez asociativity
+                                    5         ==, !=          bez asociativity
+Operandy se vyhodnocují zleva doprava. Při nesouladu typů operandů končí překlad s chybou 6.
+Celočíselné dělení nulou je běhová chyba cílového jazyka; desetinné dělení nulou se chová v sou-
+ladu s příslušnou instrukcí jazyka IFJcode26.
+
+Aritmetické operátory: Operátory +, - a * nad dvěma hodnotami Int vracejí Int; je-li alespoň
+jeden operand Double, druhý se případně implicitně převede a výsledkem je Double. Dělení dvou
+hodnot Int je celočíselné a zaokrouhluje k nule, dělení s alespoň jedním operandem Double je
+desetinné dle IEEE 754. Unární operátory lze použít jen na číselnou hodnotu a nemění její typ.
+
+Konkatenace: Operátor + nad dvěma hodnotami String provádí konkatenaci. Automatická
+konverze jiných operandů na řetězec není v IFJ26 povolena (je nutné nejprve použít funkci toStr).
+
+Relační (porovnávací) operátory: Operátory <, <=, > a >= porovnávají dvě číselné hodnoty
+(s případnou konverzí Int na Double) nebo dva řetězce lexikograficky. Operátory == a != porov-
+návají hodnoty stejných typů nebo dvě číselné hodnoty. Řetězení relačních operátorů není povole-
+no. Bez rozšíření BOOLTHEN lze pravdivostní výsledek použít pouze přímo v podmínce if nebo
+while; nelze jej uložit, předat ani vrátit.
+
+
+4 Vestavěné funkce
+Překladač bude poskytovat několik základních vestavěných funkcí, které bude možné využít v pro-
+gramech v jazyce IFJ26. Pro generování kódu vestavěných funkcí je vhodné (a obvykle nutné) vy-
+užít specializovaných instrukcí jazyka IFJcode26. Při použití špatného typu termu v parametrech
+vestavěných funkcí dochází k chybě 5.
+Zástupný typ Any znamená, že je na místě příslušného parametru možné využít hodnotu libovol-
+ného typu.
+print(value: Any): Unit Vypíše právě jednu hodnotu na standardní výstup bez oddělova-
+     če a bez znaku nového řádku. Hodnoty typu Int, Double, String se vypisují v souladu
+     s instrukcí WRITE jazyka IFJcode26; hodnota () typu Unit se vypíše jako řetězec "()".
+readLine(): String Načte jeden řádek standardního vstupu (čte znaky až do dosažení znaku
+        konce řádku LF nebo konce souboru EOF) a vrátí jej včetně ukončovacího znaku řádku
+        (pokud je použita po dosažení EOF, je vrácen prázdný řetězec). Odpovídá chování instrukce
+        READ jazyka IFJcode26.
+readInt(): Int Načte celý řádek obdobně jako funkce readLine. Je-li celý řádek platným zá-
+     pisem hodnoty Int v desítkové soustavě, vrátí tuto hodnotu; při EOF, překročení rozsahu
+        nebo chybném formátu vrátí 0. Okolní bílé znaky se neignorují a podtržítka na vstupu nejsou
+        povolena. Odpovídá chování instrukce READ jazyka IFJcode26.
+  2
+      Unární plus není nutné podporovat, nebude testováno.
+
+
+
+                                                         8
+readDouble(): Double Obdobně jako readInt načte desetinnou hodnotu typu Double.
+
+toStr(value: Any): String Vrátí řetězcovou reprezentaci termu value. Do řetězců jsou hod-
+     noty tisknuty obdobně jako ve funkci print – s rozdílem, že desetinné hodnoty s nenulovou
+        desetinnou částí tiskne ve formátu odpovídajícím specifikátoru '%.2f' (v souladu s instruk-
+        cí FLOAT2STR).
+toInt(value: Double): Int Vrátí celé číslo, které vznikne oseknutím desetinné části argu-
+     mentu převedením výsledku na typ Int.
+strLength(value: String): Int Vrátí počet znaků řetězce.
+
+subStr(value: String, start: Int, end: Int): String Vrátí podřetězec zadaného ře-
+     tězce value. Parametrem start je dán index začátku požadovaného podřetězce (počítáno
+     od nuly) a parametr end určuje index za posledním znakem podřetězce. Program končí s bě-
+        hovou chybou 40, nastane-li některý z těchto případů:
+           • start < 0
+           • end < 0
+           • start > end
+           • start ≥ strLength(value)
+           • end > strLength(value)
+ord(value: String, index: Int): Int Vrátí ASCII kód znaku na zadaném indexu. Je-li
+        řetězec prázdný nebo index mimo rozsah, vrátí -1.
+chr(code: Int): String Pro hodnotu v intervalu 0 až 127 vrátí jednoznakový řetězec s odpo-
+        vídajícím ASCII kódem. Jiná hodnota vede na běhovou chybu (dle odpovídající instrukce
+        IFJcode26).
+Špatný počet argumentů nebo nesprávný typ argumentu vestavěné či uživatelské funkce vede na
+chybu 5.
+
+4.1 Doporučení k testování – kompatibilita se Scalou
+Programovací jazyk IFJ26 je schválně navržen tak, aby byl (téměř) kompatibilní s podmnožinou
+jazyka Scala. Pokud si nejste jistí, co by měl cílový kód přesně vykonat pro nějaký zdrojový kód
+jazyka IFJ26, můžete si to ověřit pomocí překladače scala (s dodatečnou konfigurací např. na
+serveru Merlin).
+Z e-learningu si stáhněte soubor ifj26.scala, který obsahuje balíček ifj26 s výše popsanými
+funkcemi – doplňuje tak kompatibilitu IFJ26 s překladačem Scala 3.8.4. Program v jazyce IFJ26
+pak můžete přeložit, pokud překladači předáte cestu k souboru ifj26.scala. Program v jazyce
+IFJ26 uložený v souboru prog.scala lze provést (přeložit a rovnou spustit) pomocí příkazu3 :
+                               scala run ifj26.scala prog.scala
+Tím lze jednoduše zkontrolovat, co by měl provést zadaný zdrojový kód (resp. co by při inter-
+pretaci měl vykonávat vygenerovaný cílový kód). Je ale potřeba si uvědomit, že jazyk Scala je
+nadmnožinou jazyka IFJ26, a tudíž může zpracovat i konstrukce, které nejsou v IFJ26 vyžadované
+či povolené (např. bohatší syntaxe a sémantika většiny příkazů, či dokonce zpětné nekompatibi-
+lity). Pokud narazíme na významnou odlišnost, uvedeme ji v e-learningu IFJ. Typicky platí, že
+  3
+      Na serveru Merlin je nutná dodatečná konfigurace JVM, více informací najdete v e-learningu.
+
+
+
+                                                         9
+oceňujeme podporu různých funkcí a konstrukcí jazyka Scala, které jsou nad rámec zadání IFJ26,
+ale je vhodné to radši konzultovat na fóru.
+
+
+5 Rozšíření
+Rozšíření jsou povinně volitelnou částí projektu (tj. pro získání plného počtu bodů je nutné některá
+z nich implementovat). Implementovaná rozšíření se uvádějí v dokumentaci způsobem popsaným
+v hlavním zadání Ş. Každé rozšíření níže přidává jistou popsanou podmnožinu funkcionality ja-
+zyka Scala. Uvedené závislosti mezi rozšířeními jsou závazné. Pokud se překrývá funkcionalita
+dvou implementovaných rozšíření, musí fungovat i jejich smysluplné kombinace. Pokud není něco
+jasné, doporučujeme seznámit se nejprve s příslušnou funkcionalitou jazyka Scala a pak případně
+konzultovat na fóru.
+
+5.1 FUNEXP – funkce ve výrazech
+až 1,5 bodu
+Volání vestavěné i uživatelské funkce může být součástí výrazu. Argumentem funkce může být
+libovolný výraz. Volání lze vnořovat a argumenty se vyhodnocují zleva doprava. Například:
+ val result = 2 * factorial(readInt() + 1)
+ print(toStr(result + strLength(subStr("abcd", 1, 3))))
+
+
+
+5.2 BOOLTHEN – pravdivostní hodnoty
+až 1 bod
+Rozšíření přidává typ Boolean, literály true a false, unární negaci ! a binární operátory && a ||.
+Operátor ! má vyšší prioritu než násobení, && má nižší prioritu než relační operátory a || ještě
+nižší. Binární booleovské operátory se vyhodnocují zkratově zleva doprava. Jejich operandy musí
+být typu Boolean.
+Pravdivostní hodnotu lze ukládat, předávat, vracet, porovnávat operátory == a !=. toStr pro ar-
+gument typu Boolean vrací "true" nebo "false", print obdobným způsobem hodnotu vypíše.
+Podporujte také vestavěnou funkci readBoolean (obdoba k ostatním funkcím pro čtení ze vstupu,
+odpovídá chování instrukce READ v IFJcode26). Podmínkou v příkazech if a while může být
+libovolný výraz typu Boolean.
+Dále podporujte zkrácený podmíněný příkaz, tj. bez povinné části else, a rozšířený podmíněný
+příkaz s větvemi else if (musí být zarovnáno s if):
+ if x < 0 then
+   print("negative")
+ else if x == 0 then
+   print("zero")
+
+
+
+
+                                                10
+5.3 CONTROL – rozšířené řídicí struktury
+až 1,5 bodu; vyžaduje BOOLTHEN
+Podmíněný příkaz if lze použít také jako výraz; v tom případě je větev else povinná a typy
+výsledků obou větví musí být shodné (příp. s implicitní konverzí). Výsledkem je hodnota provedené
+větve. Zároveň podporujte použití jednořádkových těl všech větví (tedy místo bloku).
+ var x = -5
+ val absolute = if x < 0 then 0 - x else x // v 'absolute' je hodnota 5
+ // ukázky různých kombinací jednořádkových těl a bloků
+ val abs2 = if x < 0 then
+   0 - x
+ else
+   x
+ //
+ val abs3 = if x < 0 then 0 - x else
+     x
+
+
+Dále podporujte cyklus for s jedním generátorem a libovolným počtem stráží (guards, viz doku-
+mentace Scaly4 ). Zdrojem generátoru může být celočíselný rozsah:
+  • from to to – oba krajní body jsou zahrnuty,
+  • from until until – pravý krajní bod zahrnut není,
+  • from to to by step – inkluzivní rozsah s nenulovým krokem (překladač kontroluje nenulovost
+    alespoň pro literály; pokud je na místě kroku složitější výraz, je nutné generovat kód, který při
+    nulovém kroku ukončí program s chybou 40).
+Všechny meze i krok jsou výrazy typu Int (jinak chyba 6) a vyhodnotí se právě jednou před první
+iterací. Řídicí proměnná je nová nemodifikovatelná proměnná Int platná v těle cyklu. Stráž začíná
+slovem if a musí být typu Boolean. Jednořádkový a víceřádkový zápis mají tvar:
+ for i <- 1 to 10 by 2 do
+   print(i)
+
+ val limit = 10
+ for
+   i <- 0 until limit
+   if i != 3
+   if i < 8
+ do
+   print(i)
+
+
+Ve víceřádkovém zápisu musí být generátor a stráže na větší úrovni odsazení než klíčové slovo for.
+Každý generátor musí být na samostatném logickém řádku, všechny musí být zarovnané. Klíčové
+slovo do má pak stejnou úroveň odsazení jako for a otvírá blok s tělem cyklu, případně může
+v obou variantách následovat přímo jednořádkové tělo (podobně jako u if).
+Je-li implementováno rozšíření LISTS, může být zdrojem generátoru hodnota typu List[T].
+Více generátorů, definice uvnitř hlavičky a klíčové slovo yield nejsou podporovány. Stejně tak
+není nutné podporovat cyklus for na místě výrazu; ani ukládání generátoru do proměnné.
+
+
+  4
+   https://docs.scala-lang.org/scala3/book/taste-control-structures.html#
+for-loops-and-expressions
+
+
+                                                 11
+5.4 VALMEM – členy hodnot
+až 0,5 bodu
+Rozšíření zpřístupňuje alternativní volání bezparametrických vestavěných funkcí na hodnotách
+s využitím standardní tečkové notace:
+                                            výraz.id
+Tento zápis tvoří výraz. Podporovány jsou právě následující členy:
+                        příjemce            člen            typ výsledku
+                        libovolná hodnota   toString        String
+                        hodnota typu Double toInt           Int
+                        hodnota typu Double floor           Double
+                        hodnota typu String length          Int
+
+Uvedené členy se zapisují bez prázdného seznamu argumentů, např. "abc".length. Podporováno
+je také řetězení: number.floor.toInt.
+Použití jiného členu není podporováno (mimo případy, kdy to přímo vyplývá z jiného rozšíření,
+např. LISTS nebo EXTKW).
+
+  Upozornění: Pro desetinná čísla má vestavěná funkce toStr, a tedy i člen .toString, jiné
+  chování než jazyk Scala – tedy např. hodnota výrazu (1.2345).toString bude při pře-
+  kladu Scalou "1.2345", ale při interpretaci výstupu vašeho překladače bude "1.23".
+
+
+5.5 ALGEBDT – sjednocení, součiny a match
+až 2 body
+Rozšíření přidává základní algebraické datové typy. Sjednocení typů se zapisuje 𝑇1 | 𝑇2 ; jeho
+hodnotou může být hodnota kteréhokoli členského typu:
+ type Scalar = Int | Double | String
+
+ def foo(x: Double | String): String =
+   return toStr(x)
+
+ @main
+ def main(): Unit =
+     var anything: Scalar = 5
+     anything = "hello"
+     foo(5) // "5"
+     foo(anything) // typová chyba!
+
+
+Členským typem může být libovolný typ, který vaše implementace překladače podporuje (vč. dříve
+zadefinovaných sjednocení typů).
+Sjednocení musí být v místě vzniku uvedeno explicitně jako typ proměnné, parametru nebo výsled-
+ku funkce; automatické odvození sjednocení se nevyžaduje. Na nejvyšší úrovni (mezi funkcemi,
+tj. s globálním rozsahem platnosti) je možné definovat alias pro sjednocení typů pomocí klíčového
+slova type.
+Součinový typ se definuje syntaxí datové třídy:
+ case class Point(x: Int, y: Int)
+
+
+                                                  12
+Parametry jsou nemodifikovatelné veřejné atributy. Hodnota se vytvoří voláním Point(10, 20).
+Přístup k hodnotě atributu má syntaxi standardní tečkové notace, např. point.x.
+Vlastní tělo, metoda copy, metody, modifikovatelné atributy, dědičnost, typové parametry a výcho-
+zí hodnoty při definici datové třídy nejsou povoleny (resp. nejsou vyžadovány, nebudou testovány).
+Chování při použití ve funkcích print a toStr není definováno.
+Dále podporujte základní výraz match, který porovnává hodnotu postupně se vzory ve větvích
+case; vyhodnotí se výraz v první odpovídající větvi a jeho hodnota je výsledkem. Podporovány
+jsou:
+  • literály,
+  • vzor id: typ pro rozlišení členu sjednocení,
+  • vzor konstruktoru datové třídy, např. Point(x, y),
+  • zástupný vzor _ (výchozí větev – vždy uspěje),
+  • nepovinná stráž if booleovský-výraz za vzorem.
+ def pointToStr(x: Int, y: Int) =
+   val ptA = toStr(x)
+   val ptB = toStr(y)
+   "point " + ptA + ":" + ptB
+
+ def describe(value: Int | String | Point): String =
+   value match
+     case 0 => "zero"
+     case n: Int if n > 0 => "positive"
+     case text: String => text
+     case Point(a, b) => pointToStr(a, b)
+     case _ => "negative"
+
+
+Všechny větve musí být typově kompatibilní. match musí být vyčerpávající (to znamená, že ne-
+může nastat situace, kdy by výraz „neměl hodnotu“): postačí implementovat tak, že výraz vždy
+vyžaduje větev case _ (ale můžete se pokusit i o komplexnější logiku v souladu s chováním
+Scaly).
+Stráž může být jednoduchý relační výraz i bez rozšíření BOOLTHEN; složené booleovské výrazy
+vyžadují BOOLTHEN. Tělem větve je běžný výraz dle schopností vašeho překladače.
+Alternativní vzory, interpolované řetězce ve vzorech, regulární výrazy, vnořené typové vzory a dal-
+ší speciální vlastnosti jazyka Scala nejsou podporovány.
+Dále podporujte navíc nové vestavěné funkce readIntMaybe a readDoubleMaybe, které fungují
+obdobně jako běžné vestavěné funkce readInt a readDouble s tím rozdílem, že jejich návratová
+hodnota je typu Int | Unit (resp. Double | Unit) a v případě chybného vstupu (kdy standardní
+funkce vrací nulu) vrací hodnotu ().
+
+5.6 INTERPOLATEDS – interpolované řetězce
+až 0,5 bodu
+Rozšíření přidává pouze interpolátor s. V řetězci lze použít $id pro hodnotu proměnné a ${vý-
+raz} pro libovolný výraz dle schopností vašeho překladače (tedy např. uvnitř výrazu není nutné
+podporovat volání funkce, pokud neimplementujete FUNEXP).
+
+
+
+                                                13
+Dvojice $$ vloží jeden znak dolaru. Dvojitá uvozovka se v běžném interpolovaném řetězci zapíše
+jako \". Podporovány jsou i interpolované víceřádkové řetězce, kde se dvojitá uvozovka zapisuje
+doslova.
+ val name = "IFJ"
+ val n = 26
+ // IFJ27 costs $0
+ print(s"$name${n + 1} costs $$0")
+ // He said "hello", IFJ.[nový řádek]Second line.
+ print(s"""He said "hello", $name.
+ Second line.""")
+
+
+Každá vložená hodnota se převádí stejným způsobem jako funkcí toStr.
+
+  Upozornění: Pro desetinná čísla má vestavěná funkce toStr jiné chování než jazyk Scala
+  – tedy např. hodnota výrazu s"${1.2345}" bude při překladu Scalou "1.2345", ale při
+  interpretaci výstupu vašeho překladače bude "1.23".
+
+
+5.7 LAMBDAS – jednoduché anonymní funkce, funkce vyššího řádu
+až 2,5 bodu; vyžaduje FUNEXP
+Rozšíření zavádí typ funkční hodnoty (T1, T2, ...) => R (lze použít kdekoliv, kde se očekává
+typ). Jako hodnotu takového typu lze pak použít libovolnou běžně definovanou funkci nebo tzv.
+lambda (anonymní) funkci.
+ // běžná funkce
+ def foo(x: Int) = x + 5
+ // běžná funkce přijímající jinou funkci jako svůj parametr
+ def bar(a: Int, f: (Int) => Boolean) =
+   val result = f(a) // volání funkce přijaté z parametru
+   if result then
+     print("f uspelo")
+   else
+     print("f neuspelo")
+ // funkce, co vrací funkci
+ def goo(): (Int) => String =
+   return (a: Int) =>
+     val strA = toStr(a)
+     "cislo" + strA
+
+ @main def main(): Unit =
+   val add: (Int, Int) => Int =
+     (left: Int, right: Int) => left + right // lambda (anonymní) funkce
+   val positive = (value: Int) => value > 0 // vyžaduje implementaci BOOLTHEN,
+                                             // typem je (Int) => Boolean
+   val addFive: (Int) => Int = foo // do proměnné je možné přiřadit běžnou
+                                    // funkci, ale musí být explicitně otypovaná
+
+   // volání funkcí uložených v proměnných
+   val x = add(10, 8)
+   val y = addFive(x)
+   bar(y, positive)
+
+
+V zápisu lambda funkce musí být vždy uveden typ a jméno každého parametru. Zástupné zápisy
+s podtržítkem nejsou vyžadovány. Lambda funkce může mít jako tělo jeden výraz nebo odsaze-
+
+
+                                              14
+ný blok. V případě bloku však tělo lambda funkce nesmí obsahovat příkaz return. Funkce bez
+parametrů má typ () => R, odpovídající lambda funkce má hlavičku () => tělo.
+Referenci na funkci (běžnou i anonymní) lze uložit do proměnné (běžné funkce však lze takto
+přiřadit jen do proměnných, které mají explicitně určený typ), předat jako parametr, vrátit z funkce
+a volat (viz příklad).
+Nejsou podporovány generické, kontextové, závislé ani částečné funkce. Nejsou podporovány ani
+uzávěry (closures), tedy uvnitř lambda funkcí nelze používat lokální proměnné z funkcí, ve kterých
+jsou definovány.
+
+5.8 LISTS – seznamy
+až 2 body; vyžaduje CONTROL a/nebo LAMBDAS spolu s BOOLTHEN
+Přidává nemodifikovatelný homogenní typ List[T], kde T je konkrétní typ podporovaný imple-
+mentovanými rozšířeními. Jde o jediný povolený tvar použití typového argumentu; definice vlast-
+ních generických funkcí či typů zůstává zakázána.
+Seznam se vytváří zápisem List(v1, v2, ...). Všechny prvky musí mít kompatibilní typ.
+Prázdný seznam vyžaduje očekávaný typ, např. val empty: List[Int] = List().
+K položkám seznamu na jednotlivých indexech je možné přistupovat pomocí syntaxe volání funkce.
+Pokud je index mimo hranice seznamu, program bude za běhu ukončen s chybou 40.
+Každý seznam podporuje tyto členy:
+drop(n): List[T] zahodí prvních n prvků,
+
+take(n): List[T] vrátí nejvýše prvních n prvků,
+
+slice(from, until): List[T] vrátí prvky v daném polouzavřeném intervalu indexů,
+
+head: T vrátí první prvek; prázdný seznam vede na běhovou chybu,
+
+tail: List[T] vrátí seznam bez prvního prvku; prázdný seznam vede na běhovou chybu,
+
+toString: String vrátí řetězec "List(položky)", kde položky jsou jednotlivé položky ze se-
+     znamu převedené funkcí toStr na řetězec a oddělené čárkou a mezerou (viz příklad ní-
+     že). Volání vestavěné funkce toStr se seznamem jako argumentem vrací totéž jako člen
+     toString. Stejná řetězcová reprezentace je využita i při výpisu seznamu funkcí print.
+
+Podporována je také statická funkce List.range(start, end) a List.range(start, end,
+step); vytvoří celočíselný seznam od start včetně po end vyjma, krok nesmí být nulový (je
+nutné generovat kód, který při nulovém kroku ukončí program s chybou 40).
+Dále podporujte operátor ++ pro konkatenaci dvou seznamů (priorita stejná jako +, levá asociati-
+vita).
+Syntaxe členských metod je zde součástí LISTS a nevyžaduje VALMEM5 .
+ val lst = List.range(1, 10)
+ val x = lst(2)
+ print(x) // vypíše 3
+
+
+Pokud implementujete také LAMBDAS a BOOLTHEN, musí seznam podporovat filter((T) =>
+Boolean), takeWhile((T) => Boolean) a dropWhile((T) => Boolean).
+   5
+       Doporučujeme jej však také implementovat, když už pro to budete mít podporu v syntaxi.
+
+
+                                                         15
+ val foo = List(1, 2, 6, 89, 20, 1)
+ val goo = foo.takeWhile((x: Int) => x < 10)
+ // goo je seznam s prvky 1, 2, 6
+
+
+S CONTROL lze seznam použít jako zdroj generátoru cyklu for. Rozsahy vytvořené pomocí syn-
+taxe generátorů to/until navíc podporují člen toList, který vrátí List[Int] se stejnými prvky:
+ val itemsList: List[Int] = (1 to 5).toList
+ val lstStr = itemsList.toString
+ // lstStr == "List(1, 2, 3, 4, 5)"
+
+
+
+5.9 EXTKW – uživatelské rozšiřující metody
+až 0,5 bodu
+Rozšíření přidává klíčové slovo extension. Na nejvyšší úrovni lze definovat jednu nebo více
+metod pro jeden konkrétní typ. Příjemce má tvar jediného explicitně typovaného parametru. Roz-
+šiřující metoda se definuje stejně jako běžná funkce a volá se výhradně členským zápisem, zde
+už ale je nutné podporovat také argumenty funkcí. Povoleny jsou i deklarace bezparametrických
+metod bez závorek (v příkladu výše např. twice), které se pak volají bez závorek. Pozor, metoda
+s prázdným seznamem parametrů zde není totéž jako bezparametrická metoda.
+ extension (value: Int)
+   // bezparametrická metoda
+   def twice: Int = value * 2
+   // metoda s prázdným seznamem parametrů
+   def foo(): String = "foo" + value.toString
+   // metoda s jedním parametrem
+   def plus(other: Int): Int = value + other
+
+ // použití
+ def someFn() =
+   val x: Int = 6
+   val y = x.twice
+   val z = x.foo()
+   val w = x.plus(12)
+   // pozor, nelze `x.foo` ani `x.twice()`
+
+
+Syntaxe volání rozšiřujících metod je zde součástí EXTKW a nevyžaduje VALMEM6 .
+Rozšiřující metoda je viditelná v celém programu bez ohledu na pořadí definice. Její jméno nesmí
+být pro tentýž typ definováno vícekrát.
+Pokud implementujete LISTS, není nutné podporovat List na místě rozšiřovaného typu. Dále není
+nutné podporovat další specifické funkce jazyka Scala (using parametry, operátorové a infixové
+metody, atp.).
+
+
+
+
+  6
+      Doporučujeme jej však také implementovat, když už pro to budete mít podporu v syntaxi.
+
+
+                                                        16
+5.10 PARAMLISTS – funkce s větším množstvím seznamů parametrů
+až 0,5 bodu
+Rozšíření umožňuje definovat běžnou funkci bez seznamu parametrů nebo s více seznamy parame-
+trů. Pravidla pro tělo funkce, návratovou hodnotu, odvození návratového typu a rekurzi zůstávají
+stejná jako v základním zadání.
+Funkce bez seznamu parametrů se definuje bez kulatých závorek za jménem. Volá se pouze
+uvedením svého jména bez kulatých závorek. Každé takové použití vyhodnotí tělo funkce znovu;
+nejde o proměnnou ani o uložený výsledek předchozího volání. Tento zápis se liší od funkce s jed-
+ním prázdným seznamem parametrů, např. def foo(): Int = 42, která se nadále volá jako
+foo().
+
+Funkce s více seznamy parametrů se zapisuje tak, že jednotlivé seznamy jdou bezprostředně
+za sebou (před nepovinnou anotací návratového typu). Každý seznam je ohraničen vlastní dvojicí
+kulatých závorek a může být i prázdný. Jména parametrů musí být jedinečná napříč všemi sezna-
+my dané funkce (jinak chyba 4). Všechny parametry jsou v těle dostupné jako nemodifikovatelné
+lokální proměnné.
+Při volání musí být uvedeny všechny seznamy argumentů ve stejném pořadí a se stejným rozděle-
+ním jako v definici. Prázdný seznam nelze vynechat. Chybný počet seznamů, chybný počet argu-
+mentů v kterémkoli seznamu nebo nekompatibilní typ argumentu vede na chybu 5. Argumenty se
+vyhodnocují zleva doprava, postupně od prvního seznamu k poslednímu; teprve poté se provede
+tělo funkce.
+ import ifj26.*
+
+ def answer: Int = 42
+ def answerWithParens(): Int = 42
+ def add(a: Int)(b: Int)(c: Int): Int = a + b + c
+ def offset()(value: Int): Int = value + 1
+
+ @main def run(): Unit =
+   val x = answer
+   val y = answerWithParens()
+   val sum = add(x)(y)(1)
+   val result = offset()(sum)
+   print(result) // vypíše 86
+
+
+Volání v obou nových tvarech je povoleno na stejných místech jako běžné volání funkce, nicméně
+funkce bez seznamu parametrů mohou být součástí výrazu či argumentem jiného volání i bez
+rozšíření FUNEXP.
+V kombinaci s EXTKW lze více seznamů použít také u rozšiřujících metod.
+Částečná aplikace, tedy volání s vynechanými koncovými seznamy argumentů, není součástí tohoto
+rozšíření. Neuvažujte žádnou kombinaci s rozšířením LAMBDAS.
+
+
+
+
+                                               17
+6 Přehled chybových návratových kódů
+Překladač provádí všechny typové kontroly staticky. Pokud lze pro jednu chybu rozumně použít
+více kategorií, má přednost konkrétnější kód uvedený níže.
+ 1 chyba v programu v rámci lexikální analýzy (chybná struktura aktuálního lexému, komen-
+   táře nebo odsazení).
+ 2 chyba v programu v rámci syntaktické analýzy (chybná syntaxe, chybějící prolog, nepo-
+   volená konstrukce nebo porušení struktury odsazených bloků).
+ 3 sémantická chyba – použití nedefinované funkce, proměnné nebo typu; chybějící funkce
+   s anotací @main.
+ 4 sémantická chyba – nepovolená redefinice funkce, proměnné, typu.
+ 5 sémantická chyba – nesprávný počet nebo typ argumentů při volání funkce, nepovolené
+   parametry funkce s anotací @main.
+ 6 sémantická chyba typové kompatibility nebo odvození typu ve výrazu, přiřazení, iniciali-
+   zaci, návratové hodnotě či řídicí konstrukci.
+ 7 sémantická chyba – pokus o zápis do nemodifikovatelné proměnné nebo formálního pa-
+   rametru funkce.
+10 ostatní sémantické chyby (např. nepovolený return, nevyčerpávající match nebo nulový
+   krok rozsahu).
+99 interní chyba překladače neovlivněná vstupním programem (např. chyba alokace paměti).
+Celočíselné dělení nulou neošetřujte (program skončí s příslušnou chybou interpretu). Pro běho-
+vé chyby, které nelze obecně rozhodnout při překladu (index mimo řetězec, head prázdného se-
+znamu), generujte kód, který při interpretaci skončí s návratovým kódem 40 (běhová sémantická
+chyba).
+
+
+7 Cílový jazyk IFJcode26
+Cílový jazyk IFJcode26 je mezikódem, který zahrnuje instrukce tříadresné (typicky se třemi ar-
+gumenty) a zásobníkové (typicky bez parametrů a pracující s hodnotami na datovém zásobníku).
+Každá instrukce se skládá z operačního kódu (klíčové slovo s názvem instrukce), u kterého nezále-
+ží na velikosti písmen (tj. case insensitive). Zbytek instrukcí tvoří operandy, u kterých na velikosti
+písmen záleží (tzv. case sensitive). Operandy oddělujeme libovolným nenulovým počtem mezer
+či tabulátorů. Odřádkování slouží pro oddělení jednotlivých instrukcí, takže na každém řádku je
+maximálně jedna instrukce a není povoleno jednu instrukci zapisovat na více řádků. Každý ope-
+rand je tvořen proměnnou, konstantou nebo návěštím. V IFJcode26 jsou podporovány jednořád-
+kové komentáře začínající mřížkou (#). Kód v jazyce IFJcode26 začíná úvodním řádkem s tečkou
+následovanou jménem jazyka:
+                                           .IFJcode26
+
+
+7.1 Hodnoticí interpret ic26int
+Pro hodnocení a testování mezikódu v IFJcode26 je k dispozici interpret pro příkazovou řádku
+(ic26int):
+                        ic26int prg.code < prg.in > prg.out
+Chování interpretu lze upravovat pomocí přepínačů/parametrů příkazové řádky. Nápovědu k nim
+získáte pomocí přepínače --help.
+
+
+                                                 18
+Proběhne-li interpretace bez chyb, vrací se návratová hodnota 0 (nula). Chybovým případům od-
+povídají následující návratové hodnoty:
+  • 50 - chybně zadané vstupní parametry na příkazovém řádku při spouštění interpretu.
+  • 51 - chyba při analýze (lexikální, syntaktické) vstupního kódu v IFJcode26.
+  • 52 - chyba při sémantických kontrolách vstupního kódu v IFJcode26 (redefinice symbolu či
+    návěští; neexistující návěští vč. nenalezení při interpretaci).
+  • 53 - běhová chyba interpretace – špatné typy operandů.
+  • 54 - běhová chyba interpretace – přístup k neexistující proměnné (rámec existuje).
+  • 55 - běhová chyba interpretace – rámec neexistuje (např. čtení z prázdného zásobníku rámců).
+  • 56 - běhová chyba interpretace – chybějící hodnota (v proměnné, na datovém zásobníku, nebo
+    v zásobníku volání).
+  • 57 - běhová chyba interpretace – špatná hodnota operandu (např. dělení nulou, špatná návratová
+    hodnota instrukce EXIT).
+  • 58 - běhová chyba interpretace – chybná práce s řetězcem či polem.
+  • 60 - interní chyba interpretu tj. neovlivněná vstupním programem (např. chyba alokace paměti,
+    chyba při otvírání souboru s řídicím programem atd.).
+
+7.2 Paměťový model
+Hodnoty během interpretace nejčastěji ukládáme do pojmenovaných proměnných, které jsou sdru-
+žovány do tzv. rámců, což jsou v podstatě slovníky proměnných s jejich hodnotami. IFJcode26
+nabízí tři druhy rámců:
+  • globální, značíme GF (Global Frame), který je na začátku interpretace automaticky inicializo-
+    ván jako prázdný; slouží pro ukládání globálních proměnných;
+  • lokální, značíme LF (Local Frame), který je na začátku nedefinován a odkazuje na vrcho-
+    lový/aktuální rámec na zásobníku rámců; slouží pro ukládání lokálních proměnných funkcí
+    (zásobník rámců lze s výhodou využít při zanořeném či rekurzivním volání funkcí);
+  • dočasný, značíme TF (Temporary Frame), který slouží pro chystání nového nebo úklid starého
+    rámce (např. při volání nebo dokončování funkce), jenž může být přesunut na zásobník rámců
+    a stát se aktuálním lokálním rámcem. Na začátku interpretace je dočasný rámec nedefinovaný.
+K překrytým (dříve vloženým) lokálním rámcům v zásobníku rámců nelze přistoupit dříve, než
+vyjmeme později přidané rámce.
+Další možností pro ukládání nepojmenovaných hodnot je datový zásobník využívaný zásobníko-
+vými instrukcemi.
+
+7.3 Datové typy
+Interpret IFJcode26 pracuje s typy operandů dynamicky, takže je typ proměnné (resp. paměťového
+místa) dán obsaženou hodnotou. Není-li řečeno jinak, jsou implicitní konverze zakázány. Interpret
+podporuje speciální hodnotu/typ nil a čtyři základní datové typy (int, bool, float a string), jejichž
+rozsahy i přesnosti jsou kompatibilní s jazykem IFJ26. Dále podporuje heterogenní typ pole (array)
+fixní velikosti.
+Zápis každé konstanty v IFJcode26 se skládá ze dvou částí oddělených zavináčem (znak @; bez
+
+
+                                                 19
+bílých znaků), označení typu konstanty (int, bool, float, string, nil) a samotné konstanty (číslo,
+literál, nil). Příklady: float@0x1.2666666666666p+0, bool@true, nil@nil nebo int@-5.
+Typ int reprezentuje 64-bitové celé číslo (rozsah C-long long int). Typ bool reprezentuje pravdi-
+vostní hodnotu (true nebo false). Typ float popisuje desetinné číslo (rozsah C-double) a v případě
+zápisu konstant používejte v jazyce C formátovací řetězec '%a' pro funkci printf. Literál pro
+typ string je v případě konstanty zapsán jako sekvence tisknutelných ASCII znaků (vyjma bílých
+znaků, mřížky # a zpětného lomítka \) a escape sekvencí, takže není ohraničen uvozovkami. Es-
+cape sekvence, která je nezbytná pro znaky s ASCII kódem 000–032, 035 a 092, je tvaru \𝑥𝑦𝑧, kde
+𝑥𝑦𝑧 je dekadické číslo v rozmezí 000–255 složené právě ze tří číslic; např. konstanta
+   string@retezec\032s\032lomitkem\032\092\032a\010novym\035radkem
+reprezentuje řetězec
+
+      retezec s lomitkem \ a
+      novym#radkem
+
+Pokus o práci s neexistující proměnnou (čtení nebo zápis) vede na chybu 54. Pokus o čtení hodnoty
+neinicializované proměnné vede na chybu 56. Pokus o interpretaci instrukce s operandy nevhod-
+ných typů dle popisu dané instrukce vede na chybu 53.
+
+7.4 Instrukční sada
+U popisu instrukcí sázíme operační kód tučně a operandy zapisujeme pomocí neterminálních sym-
+bolů v úhlových závorkách. Neterminál ⟨var⟩ značí proměnnou, ⟨symb⟩ konstantu nebo proměn-
+nou. ⟨label-literal⟩ značí návěští (v podobě literálu). ⟨label⟩ značí literál návěští nebo řetězcový
+literál nebo proměnnou, která obsahuje řetězec – v tomto případě daná instrukce použije hodnotu
+řetězce (s interpretovanými escape sekvencemi) jako cílové návěští.
+Identifikátor proměnné se skládá ze dvou částí oddělených zavináčem (znak @; bez bílých znaků),
+označení rámce LF, TF nebo GF a samotného jména proměnné (sekvence libovolných alfanume-
+rických a speciálních znaků bez bílých znaků začínající písmenem nebo speciálním znakem, kde
+speciální znaky jsou: _, -, $, &, %, *, !, ?). Např. GF@_x značí proměnnou _x uloženou v globál-
+ním rámci.
+Na zápis návěští se vztahují stejná pravidla jako na jméno proměnné (tj. část identifikátoru za za-
+vináčem).
+Instrukční sada nabízí instrukce pro práci s proměnnými v rámcích, různé skoky, operace s datovým
+zásobníkem, aritmetické, operace s poli, řetězcové, logické a relační operace, dále také konverzní,
+vstupně/výstupní a ladicí instrukce.
+Pole (typ array) je reprezentováno referencí (obdoba ukazatele). Nad referencí není možné provádět
+žádné aritmetické či relační operace, ale je možné ji ukládat na zásobník nebo kopírovat mezi pro-
+měnnými pomocí instrukce MOVE. Jakmile na vytvořené pole nezůstane žádná reference uložená
+v proměnné či na zásobníku, pole je automaticky odstraněno z paměti.
+
+7.4.1 Práce s rámci, volání funkcí
+ MOVE ⟨var⟩ ⟨symb⟩                                       Přiřazení hodnoty do proměnné
+ Zkopíruje hodnotu ⟨symb⟩ do ⟨var⟩. Např. MOVE LF@par GF@var provede zkopírování hod-
+ noty proměnné var v globálním rámci do proměnné par v lokálním rámci.
+
+
+
+                                                20
+ CREATEFRAME                                                 Vytvoř nový dočasný rámec
+ Vytvoří nový dočasný rámec a zahodí případný obsah původního dočasného rámce.
+
+ PUSHFRAME                                     Přesun dočasného rámce na zásobník rámců
+ Přesuň TF na zásobník rámců. Rámec bude k dispozici přes LF a překryje původní rámce
+ na zásobníku rámců. TF bude po provedení instrukce nedefinován a je třeba jej před dalším
+ použitím vytvořit pomocí CREATEFRAME. Pokus o přístup k nedefinovanému rámci vede
+ na chybu 55.
+
+ POPFRAME                                         Přesun aktuálního rámce do dočasného
+ Přesuň vrcholový rámec LF ze zásobníku rámců do TF. Pokud žádný rámec v LF není k dis-
+ pozici, dojde k chybě 55.
+
+ DEFVAR ⟨var⟩                                             Definuj novou proměnnou v rámci
+ Definuje proměnnou v určeném rámci dle ⟨var⟩. Tato proměnná je zatím neinicializovaná a bez
+ určení typu, který bude určen až přiřazením nějaké hodnoty.
+
+ CALL ⟨label⟩                                             Skok na návěští s podporou návratu
+ Uloží inkrementovanou aktuální pozici z interního čítače instrukcí do zásobníku volání a pro-
+ vede skok na zadané návěští (případnou přípravu rámce musí zajistit jiné instrukce).
+
+ RETURN                                              Návrat na pozici uloženou instrukcí CALL
+ Vyjme pozici ze zásobníku volání a skočí na tuto pozici nastavením interního čítače instrukcí
+ (úklid lokálních rámců musí zajistit jiné instrukce). Provedení instrukce při prázdném zásob-
+ níku volání vede na chybu 56.
+
+7.4.2 Práce s datovým zásobníkem
+Operační kód zásobníkových instrukcí je zakončen písmenem „S“. Zásobníkové instrukce načítají
+chybějící operandy z datového zásobníku a výslednou hodnotu operace ukládají zpět na datový
+zásobník.
+
+ PUSHS ⟨symb⟩                                        Vlož hodnotu na vrchol datového zásobníku
+ Uloží hodnotu ⟨symb⟩ na datový zásobník.
+
+ POPS ⟨var⟩                                     Vyjmi hodnotu z vrcholu datového zásobníku
+ Není-li zásobník prázdný, vyjme z něj hodnotu a uloží ji do proměnné ⟨var⟩, jinak dojde k chy-
+ bě 56.
+ CLEARS                                        Vymazání obsahu celého datového zásobníku
+ Pomocná instrukce, která smaže celý obsah datového zásobníku, aby neobsahoval zapomenuté
+ hodnoty z předchozích výpočtů.
+
+7.4.3 Aritmetické, relační, booleovské a konverzní instrukce
+V této sekci jsou popsány tříadresné i zásobníkové verze instrukcí pro klasické operace pro vý-
+počet výrazu. Zásobníkové verze instrukcí z datového zásobníku vybírají operandy se vstupními
+hodnotami dle popisu tříadresné instrukce od konce (tj. typicky nejprve ⟨symb2 ⟩ a poté ⟨symb1 ⟩).
+
+ ADD ⟨var⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                                       Součet dvou číselných hodnot
+ Sečte ⟨symb1 ⟩ a ⟨symb2 ⟩ (musí být stejného číselného typu int nebo float) a výslednou hodnotu
+ téhož typu uloží do proměnné ⟨var⟩.
+
+                                                21
+SUB ⟨var⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                               Odečítání dvou číselných hodnot
+Odečte ⟨symb2 ⟩ od ⟨symb1 ⟩ (musí být stejného číselného typu int nebo float) a výslednou
+hodnotu téhož typu uloží do proměnné ⟨var⟩.
+
+MUL ⟨var⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                                Násobení dvou číselných hodnot
+Vynásobí ⟨symb1 ⟩ a ⟨symb2 ⟩ (musí být stejného číselného typu int nebo float) a výslednou
+hodnotu téhož typu uloží do proměnné ⟨var⟩.
+
+DIV ⟨var⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                                  Dělení dvou desetinných hodnot
+Podělí hodnotu ze ⟨symb1 ⟩ druhou hodnotou ze ⟨symb2 ⟩ (oba musí být typu float) a výsledek
+přiřadí do proměnné ⟨var⟩ (též typu float). Dělení nulou způsobí chybu 57.
+
+IDIV ⟨var⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                            Dělení dvou celočíselných hodnot
+Celočíselně podělí hodnotu ze ⟨symb1 ⟩ druhou hodnotou ze ⟨symb2 ⟩ (musí být oba typu int)
+a výsledek (zaokrouhlený k −∞) přiřadí do proměnné ⟨var⟩ typu int. Dělení nulou způsobí
+chybu 57.
+
+ADDS/SUBS/MULS/DIVS/IDIVS                    Zásobníkové verze instrukcí ADD, SUB, MUL,
+                                                                              DIV a IDIV
+
+LT/GT/EQ ⟨var⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                       Relační operátory menší, větší, rovno
+Instrukce vyhodnotí relační operátor mezi ⟨symb1 ⟩ a ⟨symb2 ⟩ (stejného typu; int, bool, float
+nebo string) a do booleovské proměnné ⟨var⟩ zapíše false při neplatnosti nebo true v případě
+platnosti odpovídající relace. Řetězce jsou porovnávány lexikograficky a false je menší než
+true. Pro výpočet neostrých nerovností lze použít AND/OR/NOT. S operandem typu nil (druhý
+operand je libovolného typu) lze porovnávat pouze instrukcí EQ, jinak chyba 53.
+
+LTS/GTS/EQS                                           Zásobníková verze instrukcí LT/GT/EQ
+
+
+AND/OR/NOT ⟨var⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                        Základní booleovské operátory
+Aplikuje konjunkci (logické A)/disjunkci (logické NEBO) na operandy typu bool ⟨symb1 ⟩
+a ⟨symb2 ⟩ nebo negaci na ⟨symb1 ⟩ (NOT má pouze 2 operandy) a výsledek typu bool zapíše
+do ⟨var⟩.
+
+ANDS/ORS/NOTS                                  Zásobníková verze instrukcí AND, OR a NOT
+
+
+INT2FLOAT ⟨var⟩ ⟨symb⟩                           Převod celočíselné hodnoty na desetinnou
+Převede celočíselnou hodnotu ⟨symb⟩ na desetinné číslo a uloží jej do ⟨var. ⟩
+
+FLOAT2INT ⟨var⟩ ⟨symb⟩               Převod desetinné hodnoty na celočíselnou (oseknutí)
+Převede desetinnou hodnotu ⟨symb⟩ na celočíselnou oseknutím desetinné části a uloží ji do
+⟨var. ⟩
+
+INT2CHAR ⟨var⟩ ⟨symb⟩                                             Převod celého čísla na znak
+Číselná hodnota ⟨symb⟩ je dle ASCII převedena na znak, který tvoří jednoznakový řetězec
+přiřazený do ⟨var⟩. Je-li ⟨symb⟩ mimo interval ⟨0; 127⟩, dojde k chybě 58.
+
+
+
+
+                                              22
+ STRI2INT ⟨var⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                                  Ordinální hodnota znaku
+ Do ⟨var⟩ uloží ordinální hodnotu znaku (dle ASCII) v řetězci ⟨symb1 ⟩ na pozici ⟨symb2 ⟩ (in-
+ dexováno od nuly). Indexace mimo daný řetězec vede na chybu 58.
+
+ FLOAT2STR ⟨var⟩ ⟨symb⟩                                   Převod desetinné hodnoty na řetězec
+ Převede desetinnou hodnotu ⟨symb⟩ na řetězec a uloží jej do ⟨var. ⟩ Hodnota je převedena v sou-
+ ladu s chováním vestavěné funkce toStr jazyka IFJ26.
+
+ INT2STR ⟨var⟩ ⟨symb⟩                                Převod celočíselné hodnoty na řetězec
+ Převede celočíselnou hodnotu ⟨symb⟩ na řetězec a uloží jej do ⟨var. ⟩ Hodnota je převedena
+ v souladu s chováním vestavěné funkce toStr jazyka IFJ26.
+
+ INT2FLOATS/FLOAT2INTS/                                Zásobníkové verze konverzních instrukcí
+ INT2CHARS/STRI2INTS/
+ FLOAT2STRS/INT2STRS
+
+
+7.4.4 Vstupně-výstupní instrukce
+ READ ⟨var⟩ ⟨type⟩                                     Načtení hodnoty ze standardního vstupu
+ Načte jednu hodnotu dle zadaného typu ⟨type⟩ ∈ {int, float, string, bool} a uloží tuto hodnotu do
+ proměnné ⟨var⟩. Podporované hodnoty typu float odpovídají funkci strtod jazyka C (kromě
+ nan, inf). Formát hodnot je kompatibilní s chováním vestavěných funkcí readLine, readInt,
+ readDouble (a příp. readBoolean) jazyka IFJ26.
+
+ WRITE ⟨symb⟩                                            Výpis hodnoty na standardní výstup
+ Vypíše hodnotu ⟨symb⟩ na standardní výstup. Hodnota typu float je vypsána pomocí formá-
+ tovacího řetězce %a (pozor, rozdíl proti instrukci FLOAT2STR), hodnota typu int je vypsána
+ pomocí řetězce %d. Tento formát výpisu je v souladu s vestavěným příkazem print jazyka
+ IFJ26 pro hodnoty typů int, bool, float, string.
+
+7.4.5 Práce s řetězci
+ CONCAT ⟨var⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                                Konkatenace dvou řetězců
+ Do proměnné ⟨var⟩ uloží řetězec vzniklý konkatenací dvou řetězcových operandů ⟨symb1 ⟩
+ a ⟨symb2 ⟩ (jiné typy nejsou povoleny).
+
+ STRLEN ⟨var⟩ ⟨symb⟩                                                         Zjisti délku řetězce
+ Zjistí délku řetězce v ⟨symb⟩ a délka je uložena jako celé číslo do ⟨var. ⟩
+
+ GETCHAR ⟨var⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                                                Vrať znak řetězce
+ Do ⟨var⟩ uloží řetězec z jednoho znaku v řetězci ⟨symb1 ⟩ na pozici ⟨symb2 ⟩ (indexováno celým
+ číslem od nuly). Indexace mimo daný řetězec vede na chybu 58.
+
+ SETCHAR ⟨var⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                                           Změň znak řetězce
+ Zmodifikuje znak řetězce uloženého v proměnné ⟨var⟩ na pozici ⟨symb1 ⟩ (indexováno celo-
+ číselně od nuly) na znak v řetězci ⟨symb2 ⟩ (první znak, pokud obsahuje ⟨symb2 ⟩ více znaků).
+ Výsledný řetězec je opět uložen do ⟨var. ⟩ Při indexaci mimo řetězec ⟨var⟩ nebo v případě
+ prázdného řetězce v ⟨symb2 ⟩ dojde k chybě 58.
+
+
+
+
+                                                 23
+7.4.6 Práce s poli
+ NEWARRAY ⟨var⟩ ⟨size⟩                                                            Vytvoření pole
+ Vytvoří pole o velikosti ⟨size⟩ a uloží referenci na něj do proměnné ⟨var⟩.
+
+ ARRAYGET ⟨var𝑡 ⟩ ⟨var𝑎 ⟩ ⟨symb𝑖𝑑𝑥 ⟩                                           Čti prvek pole
+ Přečte prvek z pole odkazovaného z proměnné ⟨var𝑎 ⟩ na indexu ⟨symb𝑖𝑑𝑥 ⟩ do proměnné ⟨var𝑡 ⟩
+ (indexováno celým číslem od nuly). Indexace mimo velikost pole vede na chybu 58.
+
+ ARRAYSET ⟨var𝑎 ⟩ ⟨symb𝑖𝑑𝑥 ⟩ ⟨symb𝑣𝑎𝑙 ⟩                                    Zapiš prvek pole
+ Do pole odkazovaného z proměnné ⟨var𝑎 ⟩ uloží na index ⟨symb𝑖𝑑𝑥 ⟩ prvek ⟨symb𝑣𝑎𝑙 ⟩ (indexo-
+ váno celým číslem od nuly). Indexace mimo velikost pole vede na chybu 58.
+
+7.4.7 Práce s typy
+ TYPE ⟨var⟩ ⟨symb⟩                                                     Zjisti typ daného symbolu
+ Dynamicky zjistí typ symbolu ⟨symb⟩ a do ⟨var⟩ zapíše řetězec značící tento typ (int, bool,
+ float, string, nil, array). Je-li ⟨symb⟩ neinicializovaná proměnná, označí její typ prázdným ře-
+ tězcem.
+ ISINT ⟨var⟩ ⟨symb⟩                                                 Urči celočíselnost symbolu
+ Určí, jestli je číslo v symbolu ⟨symb⟩ celé (tj. typu int nebo typu float s nulovou desetinnou
+ částí), a výsledek typu bool zapíše do ⟨var⟩. Operand ⟨symb⟩ musí být typu int nebo float.
+
+ TYPES/ISINTS                                                  Zásobníková verze TYPE, ISINT
+
+
+
+7.4.8 Instrukce pro řízení toku programu
+Neterminál ⟨label⟩ označuje návěští, které slouží pro označení pozice v kódu IFJcode26. Ve sko-
+kových instrukcích může být cíl skoku určen přímo dle literálu návěští nebo přečtením hodnoty
+symbolu typu string. V případě skoku na neexistující návěští dojde k chybě 52.
+
+ LABEL ⟨label-literal⟩                                                          Definice návěští
+ Speciální instrukce označující pomocí návěští ⟨label-literal⟩ důležitou pozici v kódu jako po-
+ tenciální cíl libovolné skokové instrukce. Pokus o redefinici existujícího návěští je chybou 52.
+
+ JUMP ⟨label⟩                                                     Nepodmíněný skok na návěští
+ Provede nepodmíněný skok na zadané návěští ⟨label⟩.
+
+ JUMPIFEQ ⟨label⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                    Podmíněný skok na návěští při rovnosti
+ Pokud jsou ⟨symb1 ⟩ a ⟨symb2 ⟩ stejného typu nebo je některý operand nil (jinak chyba 53)
+ a zároveň se jejich hodnoty rovnají, tak provede skok na návěští ⟨label⟩.
+
+ JUMPIFNEQ ⟨label⟩ ⟨symb1 ⟩ ⟨symb2 ⟩                   Podmíněný skok na návěští při nerovnosti
+ Jsou-li ⟨symb1 ⟩ a ⟨symb2 ⟩ stejného typu nebo je některý operand nil (jinak chyba 53), ale různé
+ hodnoty, tak provede skok na návěští ⟨label⟩.
+
+ JUMPIFEQS/JUMPIFNEQS ⟨label⟩                 Zásobníková verze JUMPIFEQ, JUMPIFNEQ
+ Zásobníkové skokové instrukce mají jeden operand mimo datový zásobník, a to návěští ⟨label⟩,
+ na které se případně provede skok.
+
+
+                                                 24
+ EXIT ⟨symb⟩                                       Ukončení interpretace s návratovým kódem
+ Ukončí vykonávání programu a ukončí interpret s návratovým kódem ⟨symb⟩, kde ⟨symb⟩ je
+ celé číslo v intervalu 0 až 49 (včetně). Nevalidní celočíselná hodnota ⟨symb⟩ vede na chybu
+ 57.
+
+7.4.9 Ladicí instrukce
+ BREAK                                                       Výpis stavu interpretu na stderr
+ Na standardní chybový výstup (stderr) vypíše stav interpretu v danou chvíli (tj. během vykoná-
+ vání této instrukce). Stav se mimo jiné skládá z pozice v kódu, výpisu globálního, aktuálního
+ lokálního a dočasného rámce a počtu již vykonaných instrukcí.
+
+ DPRINT ⟨symb⟩                                                  Výpis hodnoty na stderr
+ Vypíše zadanou hodnotu ⟨symb⟩ na standardní chybový výstup (stderr). Výpisy touto instrukcí
+ bude možné vypnout pomocí volby interpretu (viz nápověda interpretu).
+
+
+
+
+                                               25
+
