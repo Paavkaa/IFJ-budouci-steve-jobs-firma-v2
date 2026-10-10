@@ -6,3 +6,6 @@ build/
 coverage.xml
 .idea/
 .vscode/
+
+#executable
+ifjcomp
