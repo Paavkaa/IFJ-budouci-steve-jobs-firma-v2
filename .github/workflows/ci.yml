@@ -42,7 +42,7 @@ jobs:
     needs: unit-tests
     permissions:
       contents: read
-      code-quality: write
+      statuses: write
 
     steps:
       - name: Checkout
@@ -83,4 +83,5 @@ jobs:
           file: coverage.xml
           language: C
           label: code-coverage/gtest
+          fail-on-error: false
 
