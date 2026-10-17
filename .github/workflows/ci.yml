@@ -61,13 +61,16 @@ jobs:
       - name: Run tests with coverage
         run: make -C tests coverage
 
-      - name: Generate Cobertura report
+      - name: Generate coverage reports
         run: |
+          mkdir -p coverage
+
           gcovr \
             --root . \
             --filter 'src/' \
             --cobertura coverage.xml \
             --cobertura-pretty \
+            --html-details coverage/index.html \
             --print-summary
 
       - name: Upload HTML report
