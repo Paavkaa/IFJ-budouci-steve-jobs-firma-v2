@@ -1,4 +1,136 @@
 #ifndef IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_LEXER_H
 #define IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_LEXER_H
+#include <stdint.h>
+#include <stdio.h>
+
+typedef enum
+{
+    /* identifiers */
+    /* [a-zA-Z_][a-zA-Z0-9_]*; attr.str, lexer allocates / parser frees
+     * beware: keywords come from a lookup; bare '_' -> error 1 */
+    TOKEN_ID,
+
+    /* literals */
+    /* "0" | [1-9][0-9]*, '_' between digits; attr.int_val
+     * beware: leading '0' -> error 1; '-' is a separate token */
+    TOKEN_INT_LIT,
+
+    /* [int] '.' frac [exp] | int exp, optional 'd'/'D'; attr.dbl_val
+     * beware: exponent needs a digit; ".5" yes, "1." no */
+    TOKEN_DOUBLE_LIT,
+
+    /* "..." and """...""" alike; attr.str, lexer allocates / parser frees
+     * beware: TODO decoded vs raw; only \\ \" \n \r \t; real LF -> error 1 */
+    TOKEN_STRING_LIT,
+
+    /* BOOLTHEN only; add to the keyword lookup with the extension */
+    TOKEN_TRUE_LIT,
+    TOKEN_FALSE_LIT,
+
+    /* keywords - base */
+    TOKEN_DEF,
+    TOKEN_DO,
+    TOKEN_DOUBLE,
+    TOKEN_ELSE,
+    TOKEN_IF,
+    TOKEN_IMPORT,
+    TOKEN_INT,
+    TOKEN_RETURN,
+    TOKEN_STRING,
+    TOKEN_THEN,
+    TOKEN_UNIT,
+    TOKEN_VAL,
+    TOKEN_VAR,
+    TOKEN_WHILE,
+
+    /* keywords - extended */
+    TOKEN_BOOLEAN,
+    TOKEN_FOR,
+    TOKEN_EXTENSION,
+    // not implemented extensions
+    TOKEN_CASE,
+    TOKEN_CLASS,
+    TOKEN_LIST,
+    TOKEN_MATCH,
+    TOKEN_TYPE,
+
+    /* operators - exactly the lexemes in the precedence table */
+    // above mul: logical NOT
+    TOKEN_NOT, /* BOOLTHEN only; bare '!' -> error 1 */
+    // 2. priority: multiplication and division
+    TOKEN_MUL, /* also the prolog '*' */
+    TOKEN_DIV, /* beware: '/' vs '//' vs block comment */
+    // 1. or 3. priority: arithmetic
+    TOKEN_PLUS,
+    TOKEN_MINUS, /* unary and binary alike */
+    // 4. priority: relational
+    TOKEN_LT, /* beware: '<' vs '<=' vs '<-' */
+    TOKEN_LEQ,
+    TOKEN_GT,
+    TOKEN_GEQ,
+    // 5. priority: equality
+    TOKEN_EQ, /* "==" */
+    TOKEN_NEQ,
+    // 6. priority: logical AND, OR
+    TOKEN_AND, /* BOOLTHEN only */
+    TOKEN_OR, /* BOOLTHEN only */
+
+    /* assignment */
+    TOKEN_ASSIGN, /* "=", not an expression operator */
+
+    /* delimiters */
+    TOKEN_LPAR,
+    TOKEN_RPAR,
+    TOKEN_COLON,
+    TOKEN_COMMA,
+    TOKEN_SEMICOLON, /* statement separator */
+    TOKEN_DOT, /* punctuation only; "1.5" is one literal */
+    TOKEN_LEFT_ARROW, /* CONTROL only */
+
+    /* annotation */
+    /* one token; beware: nothing between '@' and "main",
+     * no identifier char after it ("@mains" -> error 1) */
+    TOKEN_AT_MAIN,
+
+    /* structural tokens */
+    /* beware: produced even without a trailing LF, after closing DEDENTs */
+    TOKEN_EOF,
+    /* beware: LF inside parentheses is whitespace; a comment is one line end */
+    TOKEN_NEWLINE,
+    /* optional attr: level
+     * beware: no block inside parentheses; several DEDENTs at one position */
+    TOKEN_INDENT,
+    TOKEN_DEDENT,
+
+    /* sentinel */
+    TOKEN_COUNT /* not a token */
+} token_type_t;
+
+typedef union
+{
+    char* str; /* TOKEN_ID, TOKEN_STRING_LIT */
+    int32_t int_val; /* TOKEN_INT_LIT */
+    double dbl_val; /* TOKEN_DOUBLE_LIT */
+    int level; /* TOKEN_INDENT, TOKEN_DEDENT */
+} token_attr_t;
+
+typedef struct
+{
+    token_type_t type;
+    token_attr_t attr;
+    int line; /* line number of the token, starts at 1 */
+    int col; /* column number of the token, starts at 1 */
+} token_t;
+
+/* Initializes the lexer with the given input file.
+ * @param file The input file to read from.
+ */
+void lexer_init(FILE *file);
+/* Cleans up the lexer, freeing any allocated resources. */
+void lexer_cleanup(void);
+/* Returns the next token from the input stream.
+ * @return The next token.
+ */
+token_t lexer_next_token(void);
 
 #endif //IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_LEXER_H
