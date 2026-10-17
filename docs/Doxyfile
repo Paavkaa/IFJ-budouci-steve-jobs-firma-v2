@@ -1,0 +1,39 @@
+PROJECT_NAME           = "IFJ26"
+PROJECT_BRIEF          = "API documentation"
+OUTPUT_DIRECTORY       = docs/generated
+
+# Paths relative to the directory containing Doxyfile
+INPUT                  = .
+FILE_PATTERNS          = *.h *.c README.md
+RECURSIVE              = YES
+
+# Documentation extraction
+OPTIMIZE_OUTPUT_FOR_C  = YES
+EXTRACT_ALL            = YES
+EXTRACT_STATIC         = YES
+EXTRACT_PRIVATE        = YES
+
+# Source browsing
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+
+# Output
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+GENERATE_LATEX         = NO
+
+# Graphviz
+HAVE_DOT               = YES
+CALL_GRAPH             = YES
+CALLER_GRAPH           = YES
+DOT_IMAGE_FORMAT       = svg
+
+# Warnings
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+
+# Clean documentation navigation
+GENERATE_TREEVIEW      = YES
