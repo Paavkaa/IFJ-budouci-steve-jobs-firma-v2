@@ -30,6 +30,41 @@ static bool lex_error(lexer_t* lexer)
     return false;
 }
 
+int lexer_escape_value(int c) {
+    switch (c)
+    {
+        case '\\': return '\\';
+        case '"': return '"';
+        case 'n': return '\n';
+        case 'r': return '\r';
+        case 't': return '\t';
+        default: return EOF;
+    }
+}
+
+char* decode(const char* body, size_t length, bool multiline)
+{
+    char* out = malloc(length + 1);      /* decoding only ever shrinks */
+    if (out == NULL) return NULL;
+
+    size_t n = 0;
+    for (size_t i = 0; i < length; i++)
+    {
+        if (!multiline && body[i] == '\\')
+        {
+            assert(lexer_escape_value(body[i + 1]) != EOF);
+            out[n++] = (char)lexer_escape_value(body[++i]);
+        }
+        else
+        {
+            out[n++] = body[i];
+        }
+    }
+    out[n] = '\0';
+    return out;
+}
+
+
 // ----
 
 void lexer_state_init(lexer_t* lexer, FILE* file)
@@ -361,6 +396,75 @@ bool lexer_scan_number(lexer_t* lexer, token_t* token) {
     assert(end != NULL && *end == '\0');
 
     free(digits);
+    lexer_commit(lexer);
+    return true;
+}
+
+static bool scan_single_quoted(lexer_t* lexer)
+{
+    for (;;)
+    {
+        int c = lexer_read_char(lexer);
+        if (c == '"') return true;
+        if (c == EOF) return false;
+        if (c == '\n') return false;
+        if (c == '\\' && lexer_escape_value(lexer_read_char(lexer)) == EOF)
+        {
+            return false;
+        }
+    }
+}
+
+static bool scan_triple_quoted(lexer_t* lexer)
+{
+    for (;;)
+    {
+        int c = lexer_read_char(lexer);
+        if (c == EOF) return false;
+        if (c == '"' && lexer_peek_char(lexer, 1) == '"' && lexer_peek_char(lexer, 2) == '"')
+        {
+            lexer_read_char(lexer);
+            lexer_read_char(lexer);
+            return true;
+        }
+    }
+}
+
+bool lexer_scan_string(lexer_t* lexer, token_t* token)
+{
+    assert(lexer->pos == 0);
+    assert(lexer->error == LEXER_NO_ERROR);
+    assert(lexer_peek_char(lexer, 1) == '"');
+
+    token->line = lexer->line;
+    token->col = lexer->col;
+
+    bool multiline = lexer_peek_char(lexer, 2) == '"' && lexer_peek_char(lexer, 3) == '"';
+
+    size_t delimiter_length = multiline ? 3 : 1;
+
+    for (size_t i = 0; i < delimiter_length; i++)
+    {
+        lexer_read_char(lexer);
+    }
+
+    if (!(multiline ? scan_triple_quoted(lexer) : scan_single_quoted(lexer)))
+    {
+        return lex_error(lexer);
+    }
+
+    size_t len;
+    const char* word = lexer_lexeme(lexer, &len);
+
+    char* value = decode(word + delimiter_length, len - 2 * delimiter_length, multiline);
+    if (value == NULL)
+    {
+        lexer->error = LEXER_ALLOC_ERROR;
+        return false;
+    }
+
+    token->type = TOKEN_STRING_LIT;
+    token->attr.str = value;
     lexer_commit(lexer);
     return true;
 }

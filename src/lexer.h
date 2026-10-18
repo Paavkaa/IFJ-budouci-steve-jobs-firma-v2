@@ -19,8 +19,7 @@ typedef enum
      * beware: exponent needs a digit; ".5" yes, "1." no */
     TOKEN_DOUBLE_LIT,
 
-    /* "..." and """...""" alike; attr.str, lexer allocates / parser frees
-     * beware: TODO decoded vs raw; only \\ \" \n \r \t; real LF -> error 1 */
+    /* "..." and """...""" alike; attr.str, lexer allocates / parser frees */
     TOKEN_STRING_LIT,
 
     /* BOOLTHEN only; add to the keyword lookup with the extension */
