@@ -67,6 +67,7 @@ jobs:
           gcovr \
             --root . \
             --filter 'src/' \
+            --fail-under-line 80 \
             --cobertura coverage.xml \
             --cobertura-pretty \
             --html-details coverage/index.html \
