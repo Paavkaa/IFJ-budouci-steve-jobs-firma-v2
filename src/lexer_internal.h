@@ -17,8 +17,8 @@ typedef enum
  * Position moves only when a lexeme is committed, never on read or rewind. */
 typedef struct
 {
-    FILE *file;
-    char *buf;
+    FILE* file;
+    char* buf;
     size_t cap;
     size_t len;
     size_t pos;
@@ -30,20 +30,29 @@ typedef struct
 /* Resets *lexer and attaches the stream. The caller owns the struct, so it
  * must be zero-initialised before the first call - the allocation is skipped
  * when buf is non-NULL. Backs lexer_init, which uses the private instance. */
-void lexer_state_init(lexer_t *lexer, FILE *file);
+void lexer_state_init(lexer_t* lexer, FILE* file);
 
 /* Frees the buffer and resets *lexer. Does not close the stream. */
-void lexer_state_cleanup(lexer_t *lexer);
+void lexer_state_cleanup(lexer_t* lexer);
 
 /* Returns the next character of the input:
  *   0-255  the character itself
  *   EOF    end of input OR a failure - check lexer->error to tell them apart
  * Serves from the buffer first (that is how a rewind is undone), otherwise
  * reads the stream and appends. EOF is never stored in the buffer. */
-int lexer_read_char(lexer_t *lexer);
+int lexer_read_char(lexer_t* lexer);
 
 /* Un-consumes the last n characters. They stay in the buffer, so the next
  * reads serve them again. n must not exceed lexer->pos. */
-void lexer_rewind(lexer_t *lexer, size_t n);
+void lexer_rewind(lexer_t* lexer, size_t n);
+
+/* Returns the n-th character ahead without consuming anything; n == 1 is the
+ * character a read would return next. Returns EOF when the input ends first.
+ * Costs n reads and a rewind, so it is meant for short lookaheads. */
+int lexer_peek_char(lexer_t* lexer, size_t n);
+
+const char *lexer_lexeme(const lexer_t* lexer, size_t *length);
+
+void lexer_commit(lexer_t* lexer);
 
 #endif //IFJ_LEXER_INTERNAL_H

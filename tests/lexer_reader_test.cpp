@@ -166,4 +166,125 @@ TEST_F(ReaderTest, RewindsAccumulate) {
     EXPECT_EQ(lexer_read_char(&lex), 'b');
 }
 
+TEST_F(ReaderTest, PeekReturnsTheNextCharacterWithoutConsumingIt) {
+    Open("abc");
+    EXPECT_EQ(lexer_peek_char(&lex, 1), 'a');
+    EXPECT_EQ(lex.pos, 0u);
+}
+
+TEST_F(ReaderTest, PeekReachesFurtherThanOneCharacter) {
+    Open("abc");
+    EXPECT_EQ(lexer_peek_char(&lex, 3), 'c');
+    EXPECT_EQ(lex.pos, 0u);
+}
+
+TEST_F(ReaderTest, ReadAfterPeekStartsWhereThePeekBegan) {
+    Open("abc");
+    EXPECT_EQ(lexer_peek_char(&lex, 1), 'a');
+    EXPECT_EQ(lexer_read_char(&lex), 'a');
+}
+
+// Guards the rewind amount: rewinding by n instead of by what was actually
+// consumed would underflow here, because EOF never moves pos.
+TEST_F(ReaderTest, PeekPastTheEndReturnsEofAndConsumesNothing) {
+    Open("a");
+    EXPECT_EQ(lexer_peek_char(&lex, 3), EOF);
+    EXPECT_EQ(lex.pos, 0u);
+}
+
+TEST_F(ReaderTest, PeekOnEmptyInputReturnsEof) {
+    Open("");
+    EXPECT_EQ(lexer_peek_char(&lex, 1), EOF);
+}
+
+TEST_F(ReaderTest, PeekDoesNotMovePosition) {
+    Open("a\nb");
+    lexer_peek_char(&lex, 3);
+    EXPECT_EQ(lex.line, 1);
+    EXPECT_EQ(lex.col, 1);
+}
+
+TEST_F(ReaderTest, LexemeViewCoversTheConsumedCharacters) {
+    Open("abc");
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+
+    size_t length = 0;
+    const char *text = lexer_lexeme(&lex, &length);
+    ASSERT_EQ(length, 2u);
+    EXPECT_EQ(std::string(text, length), "ab");
+}
+
+TEST_F(ReaderTest, LexemeIsEmptyAfterACommit) {
+    Open("abc");
+    lexer_read_char(&lex);
+    lexer_commit(&lex);
+
+    size_t length = 0;
+    lexer_lexeme(&lex, &length);
+    EXPECT_EQ(length, 0u);
+}
+
+// Commit is the only place that moves line and col - once, over the whole
+// lexeme, which is why a two-character lexeme must advance col by two.
+TEST_F(ReaderTest, CommitAdvancesTheColumnOverTheWholeLexeme) {
+    Open("abc");
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_commit(&lex);
+    EXPECT_EQ(lex.line, 1);
+    EXPECT_EQ(lex.col, 3);
+}
+
+TEST_F(ReaderTest, CommitCountsLineFeeds) {
+    Open("a\nb");
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_commit(&lex);
+    EXPECT_EQ(lex.line, 2);
+    EXPECT_EQ(lex.col, 1);
+}
+
+TEST_F(ReaderTest, CommitResetsPos) {
+    Open("abc");
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_commit(&lex);
+    EXPECT_EQ(lex.pos, 0u);
+}
+
+// The whole reason len and pos are two different numbers: characters read
+// ahead but not consumed belong to the next lexeme and must survive.
+TEST_F(ReaderTest, LookaheadSurvivesACommit) {
+    Open("abc");
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_peek_char(&lex, 1);
+    lexer_commit(&lex);
+    EXPECT_EQ(lex.len, 1u);
+    EXPECT_EQ(lexer_read_char(&lex), 'c');
+}
+
+TEST_F(ReaderTest, PositionAccumulatesAcrossCommits) {
+    Open("ab\ncd");
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_commit(&lex);
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_commit(&lex);
+    EXPECT_EQ(lex.line, 2);
+    EXPECT_EQ(lex.col, 3);
+}
+
+TEST_F(ReaderTest, CommittingAnEmptyLexemeChangesNothing) {
+    Open("abc");
+    lexer_commit(&lex);
+    EXPECT_EQ(lex.line, 1);
+    EXPECT_EQ(lex.col, 1);
+    EXPECT_EQ(lex.pos, 0u);
+    EXPECT_EQ(lex.len, 0u);
+}
+
 } // namespace

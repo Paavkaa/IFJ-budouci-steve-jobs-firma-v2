@@ -2,6 +2,8 @@
 
 #include <assert.h>
 #include <stdlib.h>
+#include <string.h>
+
 #include "lexer_internal.h"
 
 /* The single instance behind the public API. Zero-initialized by the C
@@ -85,9 +87,48 @@ int lexer_read_char(lexer_t* lexer)
     return c;
 }
 
-void lexer_rewind(lexer_t* lexer,size_t n)
+void lexer_rewind(lexer_t* lexer, size_t n)
 {
     assert(lexer->pos <= lexer->len);
     assert(n <= lexer->pos);
     lexer->pos -= n;
+}
+
+int lexer_peek_char(lexer_t* lexer, size_t n)
+{
+    size_t start = lexer->pos;
+    int c = EOF;
+    for (size_t i = 0; i < n; i++)
+    {
+        c = lexer_read_char(lexer);
+        if (c == EOF) break;
+    }
+    lexer_rewind(lexer, lexer->pos - start);
+    return c;
+}
+
+const char* lexer_lexeme(const lexer_t* lexer, size_t* length)
+{
+    *length = lexer->pos;
+    return lexer->buf;
+}
+
+void lexer_commit(lexer_t* lexer)
+{
+    if (lexer->pos == 0) return;
+    for (size_t i = 0; i < lexer->pos; i++)
+    {
+        if (lexer->buf[i] == '\n')
+        {
+            lexer->line++;
+            lexer->col = 1;
+        }
+        else
+        {
+            lexer->col++;
+        }
+    }
+    memmove(lexer->buf, lexer->buf + lexer->pos, lexer->len - lexer->pos);
+    lexer->len -= lexer->pos;
+    lexer->pos = 0;
 }
