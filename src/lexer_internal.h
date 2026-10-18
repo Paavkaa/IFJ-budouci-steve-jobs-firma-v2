@@ -55,7 +55,7 @@ void lexer_rewind(lexer_t* lexer, size_t n);
  * Costs n reads and a rewind, so it is meant for short lookaheads. */
 int lexer_peek_char(lexer_t* lexer, size_t n);
 
-const char *lexer_lexeme(const lexer_t* lexer, size_t *length);
+const char* lexer_lexeme(const lexer_t* lexer, size_t* length);
 
 void lexer_commit(lexer_t* lexer);
 

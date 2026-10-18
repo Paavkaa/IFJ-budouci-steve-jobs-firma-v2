@@ -121,8 +121,9 @@ typedef struct
     int col; /* column number of the token, starts at 1 */
 } token_t;
 
-static const struct {
-    const char *word;
+static const struct
+{
+    const char* word;
     token_type_t type;
 } keywords[] = {
     {"def", TOKEN_DEF},
@@ -182,7 +183,7 @@ static const struct
  * instance. Its state is not part of this contract - see lexer_internal.h. */
 
 /* Attaches the input stream and resets the lexer. May be called repeatedly. */
-void lexer_init(FILE *file);
+void lexer_init(FILE* file);
 /* Releases everything lexer_init allocated. Does not close the stream. */
 void lexer_cleanup(void);
 /* Returns the next token from the input stream. */

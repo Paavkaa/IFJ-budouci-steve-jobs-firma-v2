@@ -30,21 +30,22 @@ static bool lex_error(lexer_t* lexer)
     return false;
 }
 
-int lexer_escape_value(int c) {
+int lexer_escape_value(int c)
+{
     switch (c)
     {
-        case '\\': return '\\';
-        case '"': return '"';
-        case 'n': return '\n';
-        case 'r': return '\r';
-        case 't': return '\t';
-        default: return EOF;
+    case '\\': return '\\';
+    case '"': return '"';
+    case 'n': return '\n';
+    case 'r': return '\r';
+    case 't': return '\t';
+    default: return EOF;
     }
 }
 
 char* decode(const char* body, size_t length, bool multiline)
 {
-    char* out = malloc(length + 1);      /* decoding only ever shrinks */
+    char* out = malloc(length + 1); /* decoding only ever shrinks */
     if (out == NULL) return NULL;
 
     size_t n = 0;
@@ -190,12 +191,12 @@ void lexer_commit(lexer_t* lexer)
     lexer->pos = 0;
 }
 
-bool lexer_keyword_lookup(const char *word, size_t length, token_type_t *type)
+bool lexer_keyword_lookup(const char* word, size_t length, token_type_t* type)
 {
     for (size_t i = 0; i < sizeof keywords / sizeof keywords[0]; i++)
-        {
+    {
         if (strlen(keywords[i].word) == length && memcmp(keywords[i].word, word, length) == 0)
-            {
+        {
             *type = keywords[i].type;
             return true;
         }
@@ -203,7 +204,7 @@ bool lexer_keyword_lookup(const char *word, size_t length, token_type_t *type)
     return false;
 }
 
-bool lexer_scan_identifier(lexer_t *lexer, token_t *token)
+bool lexer_scan_identifier(lexer_t* lexer, token_t* token)
 {
     assert(lexer->pos == 0);
     assert(lexer->error == LEXER_NO_ERROR);
@@ -213,18 +214,21 @@ bool lexer_scan_identifier(lexer_t *lexer, token_t *token)
 
     int c = lexer_read_char(lexer);
     assert(is_id_start(c));
-    while (is_id_part(c = lexer_read_char(lexer))) {}
+    while (is_id_part(c = lexer_read_char(lexer)))
+    {
+    }
 
     if (c != EOF)
     {
         lexer_rewind(lexer, 1);
-    } else if (lexer->error != LEXER_NO_ERROR)
+    }
+    else if (lexer->error != LEXER_NO_ERROR)
     {
         return false;
     }
 
     size_t len;
-    const char *word = lexer_lexeme(lexer, &len);
+    const char* word = lexer_lexeme(lexer, &len);
 
     if (len == 1 && word[0] == '_')
     {
@@ -243,7 +247,7 @@ bool lexer_scan_identifier(lexer_t *lexer, token_t *token)
         return true;
     }
 
-    char *copy = malloc(len + 1);
+    char* copy = malloc(len + 1);
     if (copy == NULL)
     {
         lexer->error = LEXER_ALLOC_ERROR;
@@ -287,7 +291,8 @@ bool lexer_scan_digits(lexer_t* lexer, int* last)
     return digit_seen && !after_underscore;
 }
 
-bool lexer_scan_number(lexer_t* lexer, token_t* token) {
+bool lexer_scan_number(lexer_t* lexer, token_t* token)
+{
     assert(lexer->pos == 0);
     assert(lexer->error == LEXER_NO_ERROR);
 
@@ -342,17 +347,14 @@ bool lexer_scan_number(lexer_t* lexer, token_t* token) {
     {
         lexer_rewind(lexer, 1);
     }
-    else if (lexer->error != LEXER_NO_ERROR)
-    {
-        return false;
-    }
 
-    if (is_id_start(lexer_peek_char(lexer, 1))) {
+    if (is_id_start(lexer_peek_char(lexer, 1)))
+    {
         return lex_error(lexer);
     }
 
     size_t len;
-    const char *word = lexer_lexeme(lexer, &len);
+    const char* word = lexer_lexeme(lexer, &len);
 
     if (!is_double && len > 1 && word[0] == '0')
     {
