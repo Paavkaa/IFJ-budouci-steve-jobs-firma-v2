@@ -107,4 +107,63 @@ TEST_F(ReaderTest, ByteAbove127IsNotMistakenForEof) {
     EXPECT_EQ(lexer_read_char(&lex), 255);
 }
 
+TEST_F(ReaderTest, RewindServesTheSameCharactersAgain) {
+    Open("abc");
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_rewind(&lex, 2);
+    EXPECT_EQ(lexer_read_char(&lex), 'b');
+    EXPECT_EQ(lexer_read_char(&lex), 'c');
+}
+
+// The characters stay buffered - that is what lets them be served again.
+TEST_F(ReaderTest, RewindMovesPosButNotLen) {
+    Open("abc");
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_rewind(&lex, 2);
+    EXPECT_EQ(lex.pos, 1u);
+    EXPECT_EQ(lex.len, 3u);
+}
+
+TEST_F(ReaderTest, RewindingNothingChangesNothing) {
+    Open("ab");
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_rewind(&lex, 0);
+    EXPECT_EQ(lex.pos, 2u);
+}
+
+// The invariant again: only committing a lexeme may move line and col.
+TEST_F(ReaderTest, RewindDoesNotMovePosition) {
+    Open("a\nb");
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_rewind(&lex, 2);
+    EXPECT_EQ(lex.line, 1);
+    EXPECT_EQ(lex.col, 1);
+}
+
+// Only a rewind reaches the buffered branch of lexer_read_char, where a
+// signed char would turn 0xFF into -1 and make it look like EOF.
+TEST_F(ReaderTest, RewoundHighByteIsStillNotEof) {
+    Open(std::string("\xFF", 1));
+    EXPECT_EQ(lexer_read_char(&lex), 255);
+    lexer_rewind(&lex, 1);
+    EXPECT_EQ(lexer_read_char(&lex), 255);
+}
+
+TEST_F(ReaderTest, RewindsAccumulate) {
+    Open("abc");
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_read_char(&lex);
+    lexer_rewind(&lex, 1);
+    lexer_rewind(&lex, 1);
+    EXPECT_EQ(lexer_read_char(&lex), 'b');
+}
+
 } // namespace

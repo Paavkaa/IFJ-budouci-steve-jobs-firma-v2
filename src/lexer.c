@@ -1,8 +1,10 @@
 #include "lexer.h"
+
+#include <assert.h>
 #include <stdlib.h>
 #include "lexer_internal.h"
 
-/* The single instance behind the public API. Zero-initialised by the C
+/* The single instance behind the public API. Zero-initialized by the C
  * runtime, which is what lets lexer_state_init decide to allocate. */
 static lexer_t l;
 
@@ -81,4 +83,11 @@ int lexer_read_char(lexer_t* lexer)
     lexer->len++;
 
     return c;
+}
+
+void lexer_rewind(lexer_t* lexer,size_t n)
+{
+    assert(lexer->pos <= lexer->len);
+    assert(n <= lexer->pos);
+    lexer->pos -= n;
 }
