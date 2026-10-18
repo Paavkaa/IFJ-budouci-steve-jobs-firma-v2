@@ -468,3 +468,68 @@ bool lexer_scan_string(lexer_t* lexer, token_t* token)
     lexer_commit(lexer);
     return true;
 }
+
+static bool scan_at_main(lexer_t* lexer, token_t* token)
+{
+    static const char annotation[] = "@main";
+
+    for (size_t i = 0; i < sizeof annotation - 1; i++)
+    {
+        if (lexer_read_char(lexer) != annotation[i])
+        {
+            return lex_error(lexer);
+        }
+    }
+    if (is_id_part(lexer_peek_char(lexer, 1)))
+    {
+        return lex_error(lexer);
+    }
+
+    token->type = TOKEN_AT_MAIN;
+    token->attr.str = NULL;
+    lexer_commit(lexer);
+    return true;
+}
+
+bool lexer_scan_operator(lexer_t* lexer, token_t* token)
+{
+    assert(lexer->pos == 0);
+    assert(lexer->error == LEXER_NO_ERROR);
+
+    token->line = lexer->line;
+    token->col = lexer->col;
+
+    int c1 = lexer_peek_char(lexer, 1);
+    if (c1 == '@') {
+        return scan_at_main(lexer, token);
+    }
+
+    int c2 = lexer_peek_char(lexer, 2);
+
+    for (size_t i = 0; i < sizeof operators / sizeof operators[0]; i++)
+    {
+        const char* lexeme = operators[i].lexeme;
+        size_t length = (lexeme[1] == '\0') ? 1 : 2;
+
+        if (c1 != lexeme[0])
+        {
+            continue;
+        }
+        if (length == 2 && c2 != lexeme[1])
+        {
+            continue;
+        }
+
+        for (size_t k = 0; k < length; k++)
+        {
+            lexer_read_char(lexer);
+        }
+
+        token->type = operators[i].type;
+        token->attr.str = NULL;
+        lexer_commit(lexer);
+        return true;
+    }
+
+    return lex_error(lexer);
+}
