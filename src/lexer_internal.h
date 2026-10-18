@@ -63,4 +63,8 @@ bool lexer_keyword_lookup(const char* word, size_t length, token_type_t* type);
 
 bool lexer_scan_identifier(lexer_t* lexer, token_t* token);
 
+bool lexer_scan_digits(lexer_t* lexer, int* last);
+
+bool lexer_scan_number(lexer_t* lexer, token_t* token);
+
 #endif //IFJ_LEXER_INTERNAL_H
