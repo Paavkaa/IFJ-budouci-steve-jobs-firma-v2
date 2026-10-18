@@ -10,6 +10,28 @@
  * runtime, which is what lets lexer_state_init decide to allocate. */
 static lexer_t l;
 
+//utils
+static bool is_id_start(int c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+static bool is_id_part(int c)
+{
+    return is_id_start(c) || (c >= '0' && c <= '9');
+}
+
+static bool is_digit(int c) { return c >= '0' && c <= '9'; }
+
+/* Keeps an infrastructure failure from being masked by a lexical one. */
+static bool lex_error(lexer_t* lexer)
+{
+    if (lexer->error == LEXER_NO_ERROR) lexer->error = LEXER_LEX_ERROR;
+    return false;
+}
+
+// ----
+
 void lexer_state_init(lexer_t* lexer, FILE* file)
 {
     lexer->error = LEXER_NO_ERROR;
@@ -131,25 +153,6 @@ void lexer_commit(lexer_t* lexer)
     memmove(lexer->buf, lexer->buf + lexer->pos, lexer->len - lexer->pos);
     lexer->len -= lexer->pos;
     lexer->pos = 0;
-}
-
-static bool is_id_start(int c)
-{
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
-}
-
-static bool is_id_part(int c)
-{
-    return is_id_start(c) || (c >= '0' && c <= '9');
-}
-
-static bool is_digit(int c) { return c >= '0' && c <= '9'; }
-
-/* Keeps an infrastructure failure from being masked by a lexical one. */
-static bool lex_error(lexer_t* lexer)
-{
-    if (lexer->error == LEXER_NO_ERROR) lexer->error = LEXER_LEX_ERROR;
-    return false;
 }
 
 bool lexer_keyword_lookup(const char *word, size_t length, token_type_t *type)
