@@ -19,8 +19,7 @@ typedef enum
      * beware: exponent needs a digit; ".5" yes, "1." no */
     TOKEN_DOUBLE_LIT,
 
-    /* "..." and """...""" alike; attr.str, lexer allocates / parser frees
-     * beware: TODO decoded vs raw; only \\ \" \n \r \t; real LF -> error 1 */
+    /* "..." and """...""" alike; attr.str, lexer allocates / parser frees */
     TOKEN_STRING_LIT,
 
     /* BOOLTHEN only; add to the keyword lookup with the extension */
@@ -109,7 +108,7 @@ typedef enum
 typedef union
 {
     char* str; /* TOKEN_ID, TOKEN_STRING_LIT */
-    int32_t int_val; /* TOKEN_INT_LIT */
+    int64_t int_val; /* TOKEN_INT_LIT */
     double dbl_val; /* TOKEN_DOUBLE_LIT */
     int level; /* TOKEN_INDENT, TOKEN_DEDENT */
 } token_attr_t;
@@ -122,8 +121,9 @@ typedef struct
     int col; /* column number of the token, starts at 1 */
 } token_t;
 
-static const struct {
-    const char *word;
+static const struct
+{
+    const char* word;
     token_type_t type;
 } keywords[] = {
     {"def", TOKEN_DEF},
@@ -150,11 +150,40 @@ static const struct {
     {"type", TOKEN_TYPE},
 };
 
+static const struct
+{
+    const char* lexeme;
+    token_type_t type;
+} operators[] = {
+    {"==", TOKEN_EQ},
+    {"!=", TOKEN_NEQ},
+    {"<=", TOKEN_LEQ},
+    {">=", TOKEN_GEQ},
+    {"&&", TOKEN_AND},
+    {"||", TOKEN_OR},
+    {"<-", TOKEN_LEFT_ARROW},
+
+    {"!", TOKEN_NOT},
+    {"*", TOKEN_MUL},
+    {"/", TOKEN_DIV},
+    {"+", TOKEN_PLUS},
+    {"-", TOKEN_MINUS},
+    {"<", TOKEN_LT},
+    {">", TOKEN_GT},
+    {"=", TOKEN_ASSIGN},
+    {"(", TOKEN_LPAR},
+    {")", TOKEN_RPAR},
+    {":", TOKEN_COLON},
+    {",", TOKEN_COMMA},
+    {";", TOKEN_SEMICOLON},
+    {".", TOKEN_DOT},
+};
+
 /* The translator reads one program, so the lexer keeps a single private
  * instance. Its state is not part of this contract - see lexer_internal.h. */
 
 /* Attaches the input stream and resets the lexer. May be called repeatedly. */
-void lexer_init(FILE *file);
+void lexer_init(FILE* file);
 /* Releases everything lexer_init allocated. Does not close the stream. */
 void lexer_cleanup(void);
 /* Returns the next token from the input stream. */

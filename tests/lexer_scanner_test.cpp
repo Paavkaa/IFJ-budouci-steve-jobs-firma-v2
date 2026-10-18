@@ -116,11 +116,11 @@ TEST_F(ScanIdentifierTest, ScansAPlainIdentifier) {
     Open("abc ");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_identifier(&lex, &token));
+    lexer_scan_identifier(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(token.type, TOKEN_ID);
     ASSERT_NE(token.attr.str, nullptr);
     EXPECT_STREQ(token.attr.str, "abc");
-    EXPECT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(lex.pos, 0u);  // the lexeme was committed
     free(token.attr.str);
 }
@@ -129,7 +129,8 @@ TEST_F(ScanIdentifierTest, StopsAtTheFirstCharacterThatIsNotIdentifierPart) {
     Open("a1_b(");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_identifier(&lex, &token));
+    lexer_scan_identifier(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_STREQ(token.attr.str, "a1_b");
     free(token.attr.str);
 
@@ -142,7 +143,8 @@ TEST_F(ScanIdentifierTest, LeavesTheFollowingInputUntouched) {
     Open("a1_b 42");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_identifier(&lex, &token));
+    lexer_scan_identifier(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_STREQ(token.attr.str, "a1_b");
     free(token.attr.str);
 
@@ -160,7 +162,8 @@ TEST_F(ScanIdentifierTest, ScansAnIdentifierEndingAtEndOfInput) {
     Open("abc");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_identifier(&lex, &token));
+    lexer_scan_identifier(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_STREQ(token.attr.str, "abc");
     free(token.attr.str);
 
@@ -173,7 +176,8 @@ TEST_F(ScanIdentifierTest, AcceptsUnderscoreFollowedByIdentifierCharacters) {
         Open(std::string(name) + " ");
         token_t token{};
 
-        ASSERT_TRUE(lexer_scan_identifier(&lex, &token)) << name;
+        lexer_scan_identifier(&lex, &token);
+        ASSERT_EQ(lex.error, LEXER_NO_ERROR) << name;
         EXPECT_EQ(token.type, TOKEN_ID) << name;
         ASSERT_NE(token.attr.str, nullptr) << name;
         EXPECT_STREQ(token.attr.str, name);
@@ -187,7 +191,7 @@ TEST_F(ScanIdentifierTest, RejectsABareUnderscore) {
         Open(input);
         token_t token{};
 
-        EXPECT_FALSE(lexer_scan_identifier(&lex, &token)) << input;
+        lexer_scan_identifier(&lex, &token);
         EXPECT_EQ(lex.error, LEXER_LEX_ERROR) << input;
         // The position is left on the offending lexeme so the driver can report it.
         EXPECT_EQ(lex.pos, 1u) << input;
@@ -206,7 +210,8 @@ TEST_F(ScanIdentifierTest, ReturnsAKeywordTokenWithoutAnAttribute) {
         Open(c.input);
         token_t token{};
 
-        ASSERT_TRUE(lexer_scan_identifier(&lex, &token)) << c.input;
+        lexer_scan_identifier(&lex, &token);
+        ASSERT_EQ(lex.error, LEXER_NO_ERROR) << c.input;
         EXPECT_EQ(token.type, c.type) << c.input;
         EXPECT_EQ(token.attr.str, nullptr) << c.input;  // deliberately not freed
     }
@@ -217,7 +222,8 @@ TEST_F(ScanIdentifierTest, DoesNotTreatCaseVariantsOrPrefixesAsKeywords) {
         Open(std::string(name) + " ");
         token_t token{};
 
-        ASSERT_TRUE(lexer_scan_identifier(&lex, &token)) << name;
+        lexer_scan_identifier(&lex, &token);
+        ASSERT_EQ(lex.error, LEXER_NO_ERROR) << name;
         EXPECT_EQ(token.type, TOKEN_ID) << name;
         EXPECT_STREQ(token.attr.str, name);
         free(token.attr.str);
@@ -238,7 +244,8 @@ TEST_F(ScanIdentifierTest, ReportsThePositionOfTheFirstCharacter) {
     ASSERT_EQ(lex.col, 3);
 
     token_t token{};
-    ASSERT_TRUE(lexer_scan_identifier(&lex, &token));
+    lexer_scan_identifier(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(token.line, 2);
     EXPECT_EQ(token.col, 3);
     EXPECT_STREQ(token.attr.str, "abc");
@@ -252,11 +259,11 @@ TEST_F(ScanIdentifierTest, ScansAnIdentifierLongerThanTheInitialBuffer) {
     Open(name + " ");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_identifier(&lex, &token));
+    lexer_scan_identifier(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(token.type, TOKEN_ID);
     ASSERT_NE(token.attr.str, nullptr);
     EXPECT_EQ(std::string(token.attr.str), name);
-    EXPECT_EQ(lex.error, LEXER_NO_ERROR);
     free(token.attr.str);
 }
 

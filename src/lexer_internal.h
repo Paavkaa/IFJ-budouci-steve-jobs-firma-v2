@@ -55,12 +55,22 @@ void lexer_rewind(lexer_t* lexer, size_t n);
  * Costs n reads and a rewind, so it is meant for short lookaheads. */
 int lexer_peek_char(lexer_t* lexer, size_t n);
 
-const char *lexer_lexeme(const lexer_t* lexer, size_t *length);
+const char* lexer_lexeme(const lexer_t* lexer, size_t* length);
 
 void lexer_commit(lexer_t* lexer);
 
 bool lexer_keyword_lookup(const char* word, size_t length, token_type_t* type);
 
-bool lexer_scan_identifier(lexer_t* lexer, token_t* token);
+void lexer_scan_identifier(lexer_t* lexer, token_t* token);
+
+bool lexer_scan_digits(lexer_t* lexer, int* last);
+
+void lexer_scan_number(lexer_t* lexer, token_t* token);
+
+int lexer_escape_value(int c);
+
+void lexer_scan_string(lexer_t* lexer, token_t* token);
+
+bool lexer_scan_operator(lexer_t* lexer, token_t* token);
 
 #endif //IFJ_LEXER_INTERNAL_H
