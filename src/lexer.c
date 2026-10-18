@@ -132,3 +132,82 @@ void lexer_commit(lexer_t* lexer)
     lexer->len -= lexer->pos;
     lexer->pos = 0;
 }
+
+static bool is_id_start(int c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+static bool is_id_part(int c)
+{
+    return is_id_start(c) || (c >= '0' && c <= '9');
+}
+
+bool lexer_keyword_lookup(const char *word, size_t length, token_type_t *type)
+{
+    for (size_t i = 0; i < sizeof keywords / sizeof keywords[0]; i++)
+        {
+        if (strlen(keywords[i].word) == length && memcmp(keywords[i].word, word, length) == 0)
+            {
+            *type = keywords[i].type;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool lexer_scan_identifier(lexer_t *lexer, token_t *token)
+{
+    assert(lexer->pos == 0);
+    assert(lexer->error == LEXER_NO_ERROR);
+
+    token->line = lexer->line;
+    token->col = lexer->col;
+
+    int c = lexer_read_char(lexer);
+    assert(is_id_start(c));
+    while (is_id_part(c = lexer_read_char(lexer))) {}
+
+    if (c != EOF)
+    {
+        lexer_rewind(lexer, 1);
+    } else if (lexer->error != LEXER_NO_ERROR)
+    {
+        return false;
+    }
+
+    size_t len;
+    const char *word = lexer_lexeme(lexer, &len);
+
+    if (len == 1 && word[0] == '_')
+    {
+        lexer->error = LEXER_LEX_ERROR;
+        return false;
+    }
+
+    token_type_t keyword;
+
+    if (lexer_keyword_lookup(word, len, &keyword))
+    {
+        token->type = keyword;
+        token->attr.str = NULL;
+
+        lexer_commit(lexer);
+        return true;
+    }
+
+    char *copy = malloc(len + 1);
+    if (copy == NULL)
+    {
+        lexer->error = LEXER_ALLOC_ERROR;
+        return false;
+    }
+
+    memcpy(copy, word, len);
+    copy[len] = '\0';
+
+    token->type = TOKEN_ID;
+    token->attr.str = copy;
+    lexer_commit(lexer);
+    return true;
+}
