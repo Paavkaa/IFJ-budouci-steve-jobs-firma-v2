@@ -14,6 +14,8 @@ TEST_SRCS := $(wildcard *.cpp)
 
 # Production files written in C
 C_SRCS := $(wildcard ../src/*.c)
+# Do not link app entrypoint into test binary; gtest_main provides main().
+C_SRCS := $(filter-out ../src/main.c,$(C_SRCS))
 
 # Separate object files
 TEST_OBJS := $(patsubst %.cpp,build/%.o,$(TEST_SRCS))
