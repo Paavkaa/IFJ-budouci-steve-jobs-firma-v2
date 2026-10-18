@@ -500,7 +500,8 @@ bool lexer_scan_operator(lexer_t* lexer, token_t* token)
     token->col = lexer->col;
 
     int c1 = lexer_peek_char(lexer, 1);
-    if (c1 == '@') {
+    if (c1 == '@')
+    {
         return scan_at_main(lexer, token);
     }
 

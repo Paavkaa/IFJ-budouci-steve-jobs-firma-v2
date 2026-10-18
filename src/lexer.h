@@ -149,7 +149,8 @@ static const struct {
     {"type", TOKEN_TYPE},
 };
 
-static const struct {
+static const struct
+{
     const char* lexeme;
     token_type_t type;
 } operators[] = {
