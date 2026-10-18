@@ -61,15 +61,15 @@ void lexer_commit(lexer_t* lexer);
 
 bool lexer_keyword_lookup(const char* word, size_t length, token_type_t* type);
 
-bool lexer_scan_identifier(lexer_t* lexer, token_t* token);
+void lexer_scan_identifier(lexer_t* lexer, token_t* token);
 
 bool lexer_scan_digits(lexer_t* lexer, int* last);
 
-bool lexer_scan_number(lexer_t* lexer, token_t* token);
+void lexer_scan_number(lexer_t* lexer, token_t* token);
 
 int lexer_escape_value(int c);
 
-bool lexer_scan_string(lexer_t* lexer, token_t* token);
+void lexer_scan_string(lexer_t* lexer, token_t* token);
 
 bool lexer_scan_operator(lexer_t* lexer, token_t* token);
 

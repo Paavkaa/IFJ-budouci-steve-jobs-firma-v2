@@ -23,12 +23,6 @@ static bool is_id_part(int c)
 
 static bool is_digit(int c) { return c >= '0' && c <= '9'; }
 
-/* Keeps an infrastructure failure from being masked by a lexical one. */
-static bool lex_error(lexer_t* lexer)
-{
-    if (lexer->error == LEXER_NO_ERROR) lexer->error = LEXER_LEX_ERROR;
-    return false;
-}
 
 int lexer_escape_value(int c)
 {
@@ -204,7 +198,7 @@ bool lexer_keyword_lookup(const char* word, size_t length, token_type_t* type)
     return false;
 }
 
-bool lexer_scan_identifier(lexer_t* lexer, token_t* token)
+void lexer_scan_identifier(lexer_t* lexer, token_t* token)
 {
     assert(lexer->pos == 0);
     assert(lexer->error == LEXER_NO_ERROR);
@@ -224,7 +218,7 @@ bool lexer_scan_identifier(lexer_t* lexer, token_t* token)
     }
     else if (lexer->error != LEXER_NO_ERROR)
     {
-        return false;
+        return;
     }
 
     size_t len;
@@ -233,7 +227,7 @@ bool lexer_scan_identifier(lexer_t* lexer, token_t* token)
     if (len == 1 && word[0] == '_')
     {
         lexer->error = LEXER_LEX_ERROR;
-        return false;
+        return;
     }
 
     token_type_t keyword;
@@ -244,14 +238,14 @@ bool lexer_scan_identifier(lexer_t* lexer, token_t* token)
         token->attr.str = NULL;
 
         lexer_commit(lexer);
-        return true;
+        return;
     }
 
     char* copy = malloc(len + 1);
     if (copy == NULL)
     {
         lexer->error = LEXER_ALLOC_ERROR;
-        return false;
+        return;
     }
 
     memcpy(copy, word, len);
@@ -260,7 +254,6 @@ bool lexer_scan_identifier(lexer_t* lexer, token_t* token)
     token->type = TOKEN_ID;
     token->attr.str = copy;
     lexer_commit(lexer);
-    return true;
 }
 
 bool lexer_scan_digits(lexer_t* lexer, int* last)
@@ -291,7 +284,7 @@ bool lexer_scan_digits(lexer_t* lexer, int* last)
     return digit_seen && !after_underscore;
 }
 
-bool lexer_scan_number(lexer_t* lexer, token_t* token)
+void lexer_scan_number(lexer_t* lexer, token_t* token)
 {
     assert(lexer->pos == 0);
     assert(lexer->error == LEXER_NO_ERROR);
@@ -306,7 +299,8 @@ bool lexer_scan_number(lexer_t* lexer, token_t* token)
     {
         if (!lexer_scan_digits(lexer, &c))
         {
-            return lex_error(lexer);
+            lexer->error = LEXER_LEX_ERROR;
+            return;
         }
     }
     else
@@ -320,7 +314,8 @@ bool lexer_scan_number(lexer_t* lexer, token_t* token)
         is_double = true;
         if (!lexer_scan_digits(lexer, &c))
         {
-            return lex_error(lexer);
+            lexer->error = LEXER_LEX_ERROR;
+            return;
         }
     }
 
@@ -334,7 +329,8 @@ bool lexer_scan_number(lexer_t* lexer, token_t* token)
         }
         if (!lexer_scan_digits(lexer, &c))
         {
-            return lex_error(lexer);
+            lexer->error = LEXER_LEX_ERROR;
+            return;
         }
     }
 
@@ -350,7 +346,8 @@ bool lexer_scan_number(lexer_t* lexer, token_t* token)
 
     if (is_id_start(lexer_peek_char(lexer, 1)))
     {
-        return lex_error(lexer);
+        lexer->error = LEXER_LEX_ERROR;
+        return;
     }
 
     size_t len;
@@ -358,7 +355,8 @@ bool lexer_scan_number(lexer_t* lexer, token_t* token)
 
     if (!is_double && len > 1 && word[0] == '0')
     {
-        return lex_error(lexer);
+        lexer->error = LEXER_LEX_ERROR;
+        return;
     }
 
     if (len > 0 && (word[len - 1] == 'd' || word[len - 1] == 'D'))
@@ -369,8 +367,8 @@ bool lexer_scan_number(lexer_t* lexer, token_t* token)
     char* digits = malloc(len + 1);
     if (digits == NULL)
     {
-        lexer->error = LEXER_ALLOC_ERROR;
-        return false;
+        lexer->error = LEXER_LEX_ERROR;
+        return;
     }
 
     size_t n = 0;
@@ -399,7 +397,6 @@ bool lexer_scan_number(lexer_t* lexer, token_t* token)
 
     free(digits);
     lexer_commit(lexer);
-    return true;
 }
 
 static bool scan_single_quoted(lexer_t* lexer)
@@ -432,7 +429,7 @@ static bool scan_triple_quoted(lexer_t* lexer)
     }
 }
 
-bool lexer_scan_string(lexer_t* lexer, token_t* token)
+void lexer_scan_string(lexer_t* lexer, token_t* token)
 {
     assert(lexer->pos == 0);
     assert(lexer->error == LEXER_NO_ERROR);
@@ -452,7 +449,8 @@ bool lexer_scan_string(lexer_t* lexer, token_t* token)
 
     if (!(multiline ? scan_triple_quoted(lexer) : scan_single_quoted(lexer)))
     {
-        return lex_error(lexer);
+        lexer->error = LEXER_LEX_ERROR;
+        return;
     }
 
     size_t len;
@@ -462,13 +460,12 @@ bool lexer_scan_string(lexer_t* lexer, token_t* token)
     if (value == NULL)
     {
         lexer->error = LEXER_ALLOC_ERROR;
-        return false;
+        return;
     }
 
     token->type = TOKEN_STRING_LIT;
     token->attr.str = value;
     lexer_commit(lexer);
-    return true;
 }
 
 static bool scan_at_main(lexer_t* lexer, token_t* token)
@@ -479,12 +476,14 @@ static bool scan_at_main(lexer_t* lexer, token_t* token)
     {
         if (lexer_read_char(lexer) != annotation[i])
         {
-            return lex_error(lexer);
+            lexer->error = LEXER_LEX_ERROR;
+            return false;
         }
     }
     if (is_id_part(lexer_peek_char(lexer, 1)))
     {
-        return lex_error(lexer);
+        lexer->error = LEXER_LEX_ERROR;
+        return false;
     }
 
     token->type = TOKEN_AT_MAIN;
@@ -534,5 +533,7 @@ bool lexer_scan_operator(lexer_t* lexer, token_t* token)
         return true;
     }
 
-    return lex_error(lexer);
+
+    lexer->error = LEXER_LEX_ERROR;
+    return false;
 }
