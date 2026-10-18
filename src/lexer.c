@@ -143,6 +143,15 @@ static bool is_id_part(int c)
     return is_id_start(c) || (c >= '0' && c <= '9');
 }
 
+static bool is_digit(int c) { return c >= '0' && c <= '9'; }
+
+/* Keeps an infrastructure failure from being masked by a lexical one. */
+static bool lex_error(lexer_t* lexer)
+{
+    if (lexer->error == LEXER_NO_ERROR) lexer->error = LEXER_LEX_ERROR;
+    return false;
+}
+
 bool lexer_keyword_lookup(const char *word, size_t length, token_type_t *type)
 {
     for (size_t i = 0; i < sizeof keywords / sizeof keywords[0]; i++)
@@ -208,6 +217,147 @@ bool lexer_scan_identifier(lexer_t *lexer, token_t *token)
 
     token->type = TOKEN_ID;
     token->attr.str = copy;
+    lexer_commit(lexer);
+    return true;
+}
+
+bool lexer_scan_digits(lexer_t* lexer, int* last)
+{
+    bool digit_seen = false;
+    bool after_underscore = false;
+    int c;
+
+    for (;;)
+    {
+        c = lexer_read_char(lexer);
+        if (is_digit(c))
+        {
+            digit_seen = true;
+            after_underscore = false;
+        }
+        else if (c == '_' && digit_seen)
+        {
+            after_underscore = true;
+        }
+        else
+        {
+            break;
+        }
+    }
+
+    *last = c;
+    return digit_seen && !after_underscore;
+}
+
+bool lexer_scan_number(lexer_t* lexer, token_t* token) {
+    assert(lexer->pos == 0);
+    assert(lexer->error == LEXER_NO_ERROR);
+
+    token->line = lexer->line;
+    token->col = lexer->col;
+
+    bool is_double = false;
+    int c;
+
+    if (is_digit(lexer_peek_char(lexer, 1)))
+    {
+        if (!lexer_scan_digits(lexer, &c))
+        {
+            return lex_error(lexer);
+        }
+    }
+    else
+    {
+        c = lexer_read_char(lexer);
+        assert(c == '.');
+    }
+
+    if (c == '.')
+    {
+        is_double = true;
+        if (!lexer_scan_digits(lexer, &c))
+        {
+            return lex_error(lexer);
+        }
+    }
+
+    if (c == 'e' || c == 'E')
+    {
+        is_double = true;
+        int sign = lexer_peek_char(lexer, 1);
+        if (sign == '+' || sign == '-')
+        {
+            lexer_read_char(lexer);
+        }
+        if (!lexer_scan_digits(lexer, &c))
+        {
+            return lex_error(lexer);
+        }
+    }
+
+    if ((c == 'd' || c == 'D') && is_double)
+    {
+        c = lexer_read_char(lexer);
+    }
+
+    if (c != EOF)
+    {
+        lexer_rewind(lexer, 1);
+    }
+    else if (lexer->error != LEXER_NO_ERROR)
+    {
+        return false;
+    }
+
+    if (is_id_start(lexer_peek_char(lexer, 1))) {
+        return lex_error(lexer);
+    }
+
+    size_t len;
+    const char *word = lexer_lexeme(lexer, &len);
+
+    if (!is_double && len > 1 && word[0] == '0')
+    {
+        return lex_error(lexer);
+    }
+
+    if (len > 0 && (word[len - 1] == 'd' || word[len - 1] == 'D'))
+    {
+        len--;
+    }
+
+    char* digits = malloc(len + 1);
+    if (digits == NULL)
+    {
+        lexer->error = LEXER_ALLOC_ERROR;
+        return false;
+    }
+
+    size_t n = 0;
+    for (size_t i = 0; i < len; i++)
+    {
+        if (word[i] != '_')
+        {
+            digits[n++] = word[i];
+        }
+    }
+    digits[n] = '\0';
+
+    char* end = NULL;
+    if (is_double)
+    {
+        token->type = TOKEN_DOUBLE_LIT;
+        token->attr.dbl_val = strtod(digits, &end);
+    }
+    else
+    {
+        token->type = TOKEN_INT_LIT;
+        token->attr.int_val = (int32_t)strtol(digits, &end, 10);
+    }
+
+    assert(end != NULL && *end == '\0');
+
+    free(digits);
     lexer_commit(lexer);
     return true;
 }
