@@ -71,4 +71,6 @@ int lexer_escape_value(int c);
 
 bool lexer_scan_string(lexer_t* lexer, token_t* token);
 
+bool lexer_scan_operator(lexer_t* lexer, token_t* token);
+
 #endif //IFJ_LEXER_INTERNAL_H
