@@ -108,7 +108,7 @@ typedef enum
 typedef union
 {
     char* str; /* TOKEN_ID, TOKEN_STRING_LIT */
-    int32_t int_val; /* TOKEN_INT_LIT */
+    int64_t int_val; /* TOKEN_INT_LIT */
     double dbl_val; /* TOKEN_DOUBLE_LIT */
     int level; /* TOKEN_INDENT, TOKEN_DEDENT */
 } token_attr_t;

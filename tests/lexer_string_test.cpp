@@ -84,11 +84,11 @@ class ScanStringTest : public ::testing::Test {
         Open(input);
         token_t token{};
 
-        ASSERT_TRUE(lexer_scan_string(&lex, &token)) << input;
+        lexer_scan_string(&lex, &token);
+        ASSERT_EQ(lex.error, LEXER_NO_ERROR) << input;
         EXPECT_EQ(token.type, TOKEN_STRING_LIT) << input;
         ASSERT_NE(token.attr.str, nullptr) << input;
         EXPECT_EQ(std::string(token.attr.str), value) << input;
-        EXPECT_EQ(lex.error, LEXER_NO_ERROR) << input;
         EXPECT_EQ(lex.pos, 0u) << input;  // committed
 
         free(token.attr.str);
@@ -100,7 +100,7 @@ class ScanStringTest : public ::testing::Test {
         Open(input);
         token_t token{};
 
-        EXPECT_FALSE(lexer_scan_string(&lex, &token)) << input;
+        lexer_scan_string(&lex, &token);
         EXPECT_EQ(lex.error, LEXER_LEX_ERROR) << input;
     }
 };
@@ -183,7 +183,8 @@ TEST_F(ScanStringTest, ClosesAtTheFirstTripleQuote) {
     Open(R"S("""a"""")S");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_string(&lex, &token));
+    lexer_scan_string(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(std::string(token.attr.str), "a");
     free(token.attr.str);
 
@@ -200,13 +201,15 @@ TEST_F(ScanStringTest, ConsumesTheClosingDelimiter) {
     Open(R"S("abc")S");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_string(&lex, &token));
+    lexer_scan_string(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     free(token.attr.str);
     EXPECT_EQ(lexer_read_char(&lex), EOF);
     EXPECT_EQ(lex.error, LEXER_NO_ERROR);
 
     Open(R"S("""abc""")S");
-    ASSERT_TRUE(lexer_scan_string(&lex, &token));
+    lexer_scan_string(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     free(token.attr.str);
     EXPECT_EQ(lexer_read_char(&lex), EOF);
 }
@@ -215,7 +218,8 @@ TEST_F(ScanStringTest, LeavesTheFollowingInputUntouched) {
     Open(R"S("abc" + x)S");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_string(&lex, &token));
+    lexer_scan_string(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(std::string(token.attr.str), "abc");
     free(token.attr.str);
 
@@ -239,7 +243,8 @@ TEST_F(ScanStringTest, ReportsThePositionOfTheOpeningQuote) {
     ASSERT_EQ(lex.col, 3);
 
     token_t token{};
-    ASSERT_TRUE(lexer_scan_string(&lex, &token));
+    lexer_scan_string(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(token.line, 2);
     EXPECT_EQ(token.col, 3);
     free(token.attr.str);
@@ -251,7 +256,8 @@ TEST_F(ScanStringTest, AdvancesTheLineCounterAcrossAMultilineLiteral) {
     Open("\"\"\"A\nB\nC\"\"\"");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_string(&lex, &token));
+    lexer_scan_string(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(std::string(token.attr.str), "A\nB\nC");
     free(token.attr.str);
 

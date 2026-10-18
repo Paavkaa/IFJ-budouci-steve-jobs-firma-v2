@@ -112,20 +112,20 @@ class ScanNumberTest : public LexerFixture {
     void ExpectInt(const std::string &text, int32_t value) {
         Open(text);
         token_t token{};
-        ASSERT_TRUE(lexer_scan_number(&lex, &token)) << text;
+        lexer_scan_number(&lex, &token);
+        ASSERT_EQ(lex.error, LEXER_NO_ERROR) << text;
         EXPECT_EQ(token.type, TOKEN_INT_LIT) << text;
         EXPECT_EQ(token.attr.int_val, value) << text;
-        EXPECT_EQ(lex.error, LEXER_NO_ERROR) << text;
         EXPECT_EQ(lex.pos, 0u) << text;  // committed
     }
 
     void ExpectDouble(const std::string &text, double value) {
         Open(text);
         token_t token{};
-        ASSERT_TRUE(lexer_scan_number(&lex, &token)) << text;
+        lexer_scan_number(&lex, &token);
+        ASSERT_EQ(lex.error, LEXER_NO_ERROR) << text;
         EXPECT_EQ(token.type, TOKEN_DOUBLE_LIT) << text;
         EXPECT_DOUBLE_EQ(token.attr.dbl_val, value) << text;
-        EXPECT_EQ(lex.error, LEXER_NO_ERROR) << text;
         EXPECT_EQ(lex.pos, 0u) << text;
     }
 
@@ -134,7 +134,7 @@ class ScanNumberTest : public LexerFixture {
     void ExpectLexError(const std::string &text) {
         Open(text);
         token_t token{};
-        EXPECT_FALSE(lexer_scan_number(&lex, &token)) << text;
+        lexer_scan_number(&lex, &token);
         EXPECT_EQ(lex.error, LEXER_LEX_ERROR) << text;
     }
 };
@@ -195,9 +195,9 @@ TEST_F(ScanNumberTest, DoesNotCheckTheIntRange) {
     Open("2147483648");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_number(&lex, &token));
+    lexer_scan_number(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(token.type, TOKEN_INT_LIT);
-    EXPECT_EQ(lex.error, LEXER_NO_ERROR);
 }
 
 // Decision 5: "1d", "0x10", "123abc" are malformed literals, not a literal
@@ -240,7 +240,8 @@ TEST_F(ScanNumberTest, StopsAtTheFirstCharacterThatIsNotPartOfTheLiteral) {
     Open("42)");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_number(&lex, &token));
+    lexer_scan_number(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(token.attr.int_val, 42);
     EXPECT_EQ(lexer_peek_char(&lex, 1), ')');
 }
@@ -251,7 +252,8 @@ TEST_F(ScanNumberTest, LeavesTheFollowingInputUntouched) {
     Open("1.5.5");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_number(&lex, &token));
+    lexer_scan_number(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(token.type, TOKEN_DOUBLE_LIT);
     EXPECT_DOUBLE_EQ(token.attr.dbl_val, 1.5);
 
@@ -267,7 +269,8 @@ TEST_F(ScanNumberTest, ScansALiteralEndingAtEndOfInput) {
     Open("1.5e3");
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_number(&lex, &token));
+    lexer_scan_number(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_DOUBLE_EQ(token.attr.dbl_val, 1500.0);
     EXPECT_EQ(lexer_read_char(&lex), EOF);
     EXPECT_EQ(lex.error, LEXER_NO_ERROR);
@@ -287,7 +290,8 @@ TEST_F(ScanNumberTest, ReportsThePositionOfTheFirstCharacter) {
     ASSERT_EQ(lex.col, 3);
 
     token_t token{};
-    ASSERT_TRUE(lexer_scan_number(&lex, &token));
+    lexer_scan_number(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(token.line, 2);
     EXPECT_EQ(token.col, 3);
     EXPECT_EQ(token.attr.int_val, 42);
@@ -308,11 +312,11 @@ TEST_F(ScanNumberTest, ScansALiteralLongerThanTheInitialBuffer) {
     Open("0." + fraction);
     token_t token{};
 
-    ASSERT_TRUE(lexer_scan_number(&lex, &token));
+    lexer_scan_number(&lex, &token);
+    ASSERT_EQ(lex.error, LEXER_NO_ERROR);
     EXPECT_EQ(token.type, TOKEN_DOUBLE_LIT);
     EXPECT_DOUBLE_EQ(token.attr.dbl_val,
                      strtod(("0." + expected_fraction).c_str(), nullptr));
-    EXPECT_EQ(lex.error, LEXER_NO_ERROR);
 }
 
 }  // namespace

@@ -1,6 +1,8 @@
 #include "lexer.h"
 
 #include <assert.h>
+#include <errno.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -382,6 +384,8 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
     digits[n] = '\0';
 
     char* end = NULL;
+    errno = 0;
+
     if (is_double)
     {
         token->type = TOKEN_DOUBLE_LIT;
@@ -390,12 +394,18 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
     else
     {
         token->type = TOKEN_INT_LIT;
-        token->attr.int_val = (int32_t)strtol(digits, &end, 10);
+        token->attr.int_val = strtoll(digits, &end, 10);
     }
 
     assert(end != NULL && *end == '\0');
-
     free(digits);
+
+    if (errno == ERANGE && (!is_double || isinf(token->attr.dbl_val)))
+    {
+        lexer->error = LEXER_LEX_ERROR;
+        return;
+    }
+
     lexer_commit(lexer);
 }
 
