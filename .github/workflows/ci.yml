@@ -42,7 +42,6 @@ jobs:
     needs: unit-tests
     permissions:
       contents: read
-      statuses: write
 
     steps:
       - name: Checkout
@@ -79,12 +78,9 @@ jobs:
           name: coverage-html
           path: coverage/
 
-      - name: Upload coverage to GitHub
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/upload-code-coverage@v1
+      - name: Upload Cobertura XML
+        uses: actions/upload-artifact@v4
         with:
-          file: coverage.xml
-          language: C
-          label: code-coverage/gtest
-          fail-on-error: false
+          name: coverage-cobertura
+          path: coverage.xml
 
