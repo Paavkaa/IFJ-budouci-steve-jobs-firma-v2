@@ -7,6 +7,7 @@
 // The reader is internal, so the tests build their own instance instead of
 // going through lexer_init, which drives the module's private one.
 extern "C" {
+#include "../src/lexer.h"
 #include "../src/lexer_internal.h"
 }
 
@@ -285,6 +286,80 @@ TEST_F(ReaderTest, CommittingAnEmptyLexemeChangesNothing) {
     EXPECT_EQ(lex.col, 1);
     EXPECT_EQ(lex.pos, 0u);
     EXPECT_EQ(lex.len, 0u);
+}
+
+// A lexeme longer than the initial buffer is the only way to reach realloc.
+// A multiline string literal is the realistic case.
+TEST_F(ReaderTest, BufferGrowsBeyondItsInitialCapacity) {
+    const std::string text(3000, 'x');
+    Open(text);
+    const size_t initial = lex.cap;
+
+    for (size_t i = 0; i < text.size(); i++) {
+        ASSERT_EQ(lexer_read_char(&lex), 'x') << "at offset " << i;
+    }
+
+    EXPECT_EQ(lexer_read_char(&lex), EOF);
+    EXPECT_GT(lex.cap, initial);
+    EXPECT_EQ(lex.len, text.size());
+}
+
+// realloc may move the block, so the characters read before the growth have
+// to still be there afterwards.
+TEST_F(ReaderTest, ContentSurvivesTheBufferGrowth) {
+    std::string text(2000, 'a');
+    text.front() = 'f';
+    text.back() = 'z';
+    Open(text);
+
+    for (size_t i = 0; i < text.size(); i++) {
+        lexer_read_char(&lex);
+    }
+
+    lexer_rewind(&lex, 1);
+    EXPECT_EQ(lexer_read_char(&lex), 'z');
+    lexer_rewind(&lex, text.size());
+    EXPECT_EQ(lexer_read_char(&lex), 'f');
+}
+
+// getc returns EOF for a broken stream too, so the two cases are told apart
+// by the error flag - this is the half that plain end of input never reaches.
+TEST(ReaderErrorTest, ReadFailureIsNotMistakenForEndOfInput) {
+    lexer_t lex{};
+    FILE *writeOnly = fopen("/dev/null", "w");
+    ASSERT_NE(writeOnly, nullptr);
+
+    lexer_state_init(&lex, writeOnly);
+    EXPECT_EQ(lexer_read_char(&lex), EOF);
+    EXPECT_EQ(lex.error, LEXER_READ_ERROR);
+
+    lexer_state_cleanup(&lex);
+    fclose(writeOnly);
+}
+
+// The public entry points drive one private instance. The contract says they
+// may be repeated and that cleanup leaves the stream open.
+TEST(PublicApiTest, CleanupLeavesTheStreamOpen) {
+    FILE *stream = StreamOf("ab");
+    lexer_init(stream);
+    lexer_cleanup();
+
+    EXPECT_EQ(getc(stream), 'a');
+    fclose(stream);
+}
+
+TEST(PublicApiTest, InitAndCleanupCanBeRepeated) {
+    FILE *first = StreamOf("a");
+    FILE *second = StreamOf("b");
+
+    lexer_init(first);
+    lexer_init(second);
+    lexer_cleanup();
+    lexer_cleanup();
+
+    EXPECT_EQ(getc(second), 'b');
+    fclose(first);
+    fclose(second);
 }
 
 } // namespace
