@@ -1,25 +1,58 @@
-CXX      ?= g++
-CXXFLAGS ?= -std=c++17 -Wall -Wextra
+CC       := gcc
+CXX      := g++
+
+CFLAGS   := -std=c11 -Wall -Wextra -I../include
+CXXFLAGS := -std=c++17 -Wall -Wextra -I../include
+
 GTEST_FLAGS := $(shell pkg-config --cflags --libs gtest gtest_main 2>/dev/null || echo "-lgtest -lgtest_main")
-LDLIBS   := $(GTEST_FLAGS) -lpthread
+LDLIBS := $(GTEST_FLAGS) -lpthread
 
-BIN  := run_tests
-SRCS := $(wildcard *.cpp)
+BIN := run_tests
 
-.PHONY: test coverage clean
+# Test files written in C++
+TEST_SRCS := $(wildcard *.cpp)
 
+# Production files written in C
+C_SRCS := $(wildcard ../src/*.c)
+
+# Separate object files
+TEST_OBJS := $(patsubst %.cpp,build/%.o,$(TEST_SRCS))
+C_OBJS := $(patsubst ../src/%.c,build/%.o,$(C_SRCS))
+
+OBJS := $(TEST_OBJS) $(C_OBJS)
+DEPS := $(OBJS:.o=.d)
+
+COVERAGE_FLAGS := --coverage -O0 -g
+
+.PHONY: all test coverage clean
+
+all: $(BIN)
+
+build:
+	mkdir -p build
+
+# Compile C production code with gcc
+build/%.o: ../src/%.c | build
+	$(CC) $(CFLAGS) $(EXTRA_FLAGS) -MMD -MP -c $< -o $@
+
+# Compile GoogleTest C++ files with g++
+build/%.o: %.cpp | build
+	$(CXX) $(CXXFLAGS) $(EXTRA_FLAGS) -MMD -MP -c $< -o $@
+
+# Link C and C++ objects
+$(BIN): $(OBJS)
+	$(CXX) $(OBJS) -o $@ $(LDLIBS) $(EXTRA_FLAGS)
+
+-include $(DEPS)
+
+# Run regular unit tests
 test: $(BIN)
 	./$(BIN)
 
-$(BIN): $(SRCS)
-	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
-
-# Instrumented run for CI coverage upload. Once src/*.c modules exist and get
-# linked in here, this is what makes their coverage show up too — compile
-# them with --coverage as well.
-coverage: clean
-	$(CXX) $(CXXFLAGS) --coverage $(SRCS) -o $(BIN) $(LDLIBS) --coverage
-	./$(BIN)
+# Run tests with coverage instrumentation
+coverage:
+	$(MAKE) clean
+	$(MAKE) EXTRA_FLAGS="$(COVERAGE_FLAGS)" test
 
 clean:
-	rm -f $(BIN) *.gcda *.gcno
+	rm -rf build $(BIN)
