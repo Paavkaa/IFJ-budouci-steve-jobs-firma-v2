@@ -122,15 +122,14 @@ typedef struct
     int col; /* column number of the token, starts at 1 */
 } token_t;
 
-/* Initializes the lexer with the given input file.
- * @param file The input file to read from.
- */
+/* The translator reads one program, so the lexer keeps a single private
+ * instance. Its state is not part of this contract - see lexer_internal.h. */
+
+/* Attaches the input stream and resets the lexer. May be called repeatedly. */
 void lexer_init(FILE *file);
-/* Cleans up the lexer, freeing any allocated resources. */
+/* Releases everything lexer_init allocated. Does not close the stream. */
 void lexer_cleanup(void);
-/* Returns the next token from the input stream.
- * @return The next token.
- */
+/* Returns the next token from the input stream. */
 token_t lexer_next_token(void);
 
 #endif //IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_LEXER_H
