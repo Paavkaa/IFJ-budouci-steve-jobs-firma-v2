@@ -1,13 +1,17 @@
 #ifndef IFJ_LEXER_INTERNAL_H
 #define IFJ_LEXER_INTERNAL_H
 #include <stdio.h>
+#include <stdbool.h>
 #include <stddef.h>
+
+#include "lexer.h"
 
 typedef enum
 {
     LEXER_NO_ERROR,
     LEXER_READ_ERROR,
     LEXER_ALLOC_ERROR,
+    LEXER_LEX_ERROR
 } lexer_error_t;
 
 /* Invariants - hold before and after every reader operation:
@@ -54,5 +58,9 @@ int lexer_peek_char(lexer_t* lexer, size_t n);
 const char *lexer_lexeme(const lexer_t* lexer, size_t *length);
 
 void lexer_commit(lexer_t* lexer);
+
+bool lexer_keyword_lookup(const char* word, size_t length, token_type_t* type);
+
+bool lexer_scan_identifier(lexer_t* lexer, token_t* token);
 
 #endif //IFJ_LEXER_INTERNAL_H

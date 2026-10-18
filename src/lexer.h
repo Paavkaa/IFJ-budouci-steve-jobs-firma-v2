@@ -122,6 +122,34 @@ typedef struct
     int col; /* column number of the token, starts at 1 */
 } token_t;
 
+static const struct {
+    const char *word;
+    token_type_t type;
+} keywords[] = {
+    {"def", TOKEN_DEF},
+    {"do", TOKEN_DO},
+    {"Double", TOKEN_DOUBLE},
+    {"else", TOKEN_ELSE},
+    {"if", TOKEN_IF},
+    {"import", TOKEN_IMPORT},
+    {"Int", TOKEN_INT},
+    {"return", TOKEN_RETURN},
+    {"String", TOKEN_STRING},
+    {"then", TOKEN_THEN},
+    {"Unit", TOKEN_UNIT},
+    {"val", TOKEN_VAL},
+    {"var", TOKEN_VAR},
+    {"while", TOKEN_WHILE},
+    {"Boolean", TOKEN_BOOLEAN},
+    {"case", TOKEN_CASE},
+    {"class", TOKEN_CLASS},
+    {"extension", TOKEN_EXTENSION},
+    {"for", TOKEN_FOR},
+    {"List", TOKEN_LIST},
+    {"match", TOKEN_MATCH},
+    {"type", TOKEN_TYPE},
+};
+
 /* The translator reads one program, so the lexer keeps a single private
  * instance. Its state is not part of this contract - see lexer_internal.h. */
 
