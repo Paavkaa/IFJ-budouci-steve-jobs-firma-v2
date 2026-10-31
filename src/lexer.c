@@ -547,3 +547,80 @@ bool lexer_scan_operator(lexer_t* lexer, token_t* token)
     lexer->error = LEXER_LEX_ERROR;
     return false;
 }
+
+lexer_skip_t lexer_skip_comment(lexer_t* lexer)
+{
+    assert(lexer->pos == 0);
+    assert(lexer->error == LEXER_NO_ERROR);
+
+    // INLINE COMMENT
+    if (lexer_peek_char(lexer, 1) == '/' && lexer_peek_char(lexer, 2) == '/')
+    {
+        while (lexer_peek_char(lexer, 1) != '\n' && lexer_peek_char(lexer, 1) != EOF)
+        {
+            lexer_read_char(lexer);
+        }
+        lexer_commit(lexer);
+        return LEXER_SKIP_LINE_END;
+    }
+
+    // BLOCK COMMENT
+    if (lexer_peek_char(lexer, 1) == '/' && lexer_peek_char(lexer, 2) == '*')
+    {
+        lexer_read_char(lexer);
+        lexer_read_char(lexer);
+
+        size_t depth = 1;
+        bool saw_lf = false;
+
+        while (depth > 0)
+        {
+            int c = lexer_read_char(lexer);
+
+            if (c == EOF)
+            {
+                lexer->error = LEXER_LEX_ERROR;
+                return LEXER_SKIP_ERROR;
+            }
+
+            if (c == '\n')
+            {
+                saw_lf = true;
+            }
+            else if (c == '/' && lexer_peek_char(lexer, 1) == '*')
+            {
+                lexer_read_char(lexer);
+                depth++;
+            }
+            else if (c == '*' && lexer_peek_char(lexer, 1) == '/')
+            {
+                lexer_read_char(lexer);
+                depth--;
+            }
+        }
+
+        lexer_commit(lexer);
+
+        if (!saw_lf)
+        {
+            return LEXER_SKIP_SPACE;
+        }
+
+        int next;
+        while ((next = lexer_peek_char(lexer, 1)) == ' ' || next == '\t')
+        {
+            lexer_read_char(lexer);
+        }
+        lexer_commit(lexer);
+
+        if (next != '\n' && next != EOF)
+        {
+            lexer->error = LEXER_LEX_ERROR;
+            return LEXER_SKIP_ERROR;
+        }
+
+        return LEXER_SKIP_LINE_END;
+    }
+
+    return LEXER_SKIP_NONE;
+}
