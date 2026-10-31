@@ -107,6 +107,73 @@ void lexer_cleanup(void)
     lexer_state_cleanup(&l);
 }
 
+/* Consumes blanks and commits them, so pos == 0 holds for every scanner.
+ * TODO #25: LF leaves this set once it becomes TOKEN_NEWLINE.
+ * TODO #26: must run AFTER the indent layer - at line start the blanks are
+ * the indentation measurement, not separators to discard. */
+static void skip_blanks(lexer_t* lexer)
+{
+    int c;
+    while ((c = lexer_peek_char(lexer, 1)) == ' ' || c == '\t' || c == '\r' || c == '\n')
+    {
+        lexer_read_char(lexer);
+    }
+
+    lexer_commit(lexer);
+}
+
+token_t lexer_next_token(void)
+{
+    token_t token = {.type = TOKEN_EOF};
+
+    if (l.error != LEXER_NO_ERROR)
+    {
+        return token;
+    }
+
+    lexer_skip_t skipped;
+    do
+    {
+        skip_blanks(&l);
+
+        skipped = lexer_skip_comment(&l);
+        if (skipped == LEXER_SKIP_ERROR)
+        {
+            return token;
+        }
+        /* TODO #25: LEXER_SKIP_LINE_END tady vrátí TOKEN_NEWLINE,
+         * LEXER_SKIP_SPACE bude pokračovat ve smyčce */
+    } while (skipped != LEXER_SKIP_NONE);
+
+    token.line = l.line;
+    token.col = l.col;
+
+    int c = lexer_peek_char(&l, 1);
+    if (c == EOF)
+    {
+        return token;
+    }
+
+    if (is_id_start(c))
+    {
+        lexer_scan_identifier(&l, &token);
+    }
+    else if (is_digit(c) || (c == '.' && is_digit(lexer_peek_char(&l, 2))))
+    {
+        lexer_scan_number(&l, &token);
+    }
+    else if (c == '"')
+    {
+        lexer_scan_string(&l, &token);
+    }
+    else
+    {
+        lexer_scan_operator(&l, &token);
+    }
+
+    return token;
+}
+
 int lexer_read_char(lexer_t* lexer)
 {
     if (lexer->pos < lexer->len)

@@ -1,0 +1,136 @@
+// Token-level lexing: input -> token sequence (#28, exercises #108's dispatch).
+// Unlike the scanner tests this one goes through the public API - the dispatch
+// runs on the lexer's private instance, unreachable from the test.
+//
+// Error cases are deliberately absent: a failure surfaces as TOKEN_EOF with the
+// error left on the private instance, so through the public API a bad character
+// is indistinguishable from end of input. They land here once #27 settles it.
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+extern "C" {
+#include "../src/lexer.h"
+}
+
+namespace
+{
+    FILE* StreamOf(const std::string& text)
+    {
+        FILE* stream = tmpfile();
+        EXPECT_NE(stream, nullptr);
+        fwrite(text.data(), 1, text.size(), stream);
+        rewind(stream);
+        return stream;
+    }
+
+    class NextTokenTest : public ::testing::Test
+    {
+    protected:
+        FILE* stream = nullptr;
+
+        // The private instance outlives a single test, so it has to be reset here.
+        void TearDown() override
+        {
+            lexer_cleanup();
+            if (stream != nullptr)
+            {
+                fclose(stream);
+                stream = nullptr;
+            }
+        }
+
+        // Drains to TOKEN_EOF. The cap keeps a dispatch bug a failure, not a hang.
+        std::vector<token_type_t> Lex(const std::string& input)
+        {
+            stream = StreamOf(input);
+            lexer_init(stream);
+
+            std::vector<token_type_t> types;
+            for (int i = 0; i < 64; i++)
+            {
+                token_t token = lexer_next_token();
+                types.push_back(token.type);
+                // "lexer allocates / parser frees" - here the test is the parser.
+                if (token.type == TOKEN_ID || token.type == TOKEN_STRING_LIT)
+                {
+                    free(token.attr.str);
+                }
+                if (token.type == TOKEN_EOF)
+                {
+                    break;
+                }
+            }
+            return types;
+        }
+    };
+
+    // --- end of input --------------------------------------------------------
+
+    TEST_F(NextTokenTest, EmptyInputYieldsEof)
+    {
+        EXPECT_EQ(Lex(""), std::vector<token_type_t>{TOKEN_EOF});
+    }
+
+    TEST_F(NextTokenTest, BlanksOnlyYieldEof)
+    {
+        EXPECT_EQ(Lex("  \t\n  "), std::vector<token_type_t>{TOKEN_EOF});
+    }
+
+    // --- dispatch ------------------------------------------------------------
+
+    TEST_F(NextTokenTest, Declaration)
+    {
+        EXPECT_EQ(Lex("val x = 1 + 2"),
+                  (std::vector<token_type_t>{
+                      TOKEN_VAL, TOKEN_ID, TOKEN_ASSIGN,
+                      TOKEN_INT_LIT, TOKEN_PLUS,
+                      TOKEN_INT_LIT, TOKEN_EOF
+                  }));
+    }
+
+    TEST_F(NextTokenTest, StringAndExponent)
+    {
+        EXPECT_EQ(Lex("\"ahoj\" 1.5e2"),
+                  (std::vector<token_type_t>{
+                      TOKEN_STRING_LIT, TOKEN_DOUBLE_LIT,
+                      TOKEN_EOF
+                  }));
+    }
+
+    // A leading '.' reaches the number scanner only when a digit follows it.
+    TEST_F(NextTokenTest, LeadingDotNeedsADigit)
+    {
+        EXPECT_EQ(Lex(".5 ."), (std::vector<token_type_t>{
+                      TOKEN_DOUBLE_LIT,
+                      TOKEN_DOT, TOKEN_EOF
+                  }));
+    }
+
+    // --- comments vs. division ----------------------------------------------
+
+    TEST_F(NextTokenTest, SlashIsDivision)
+    {
+        EXPECT_EQ(Lex("a / b // c"),
+                  (std::vector<token_type_t>{
+                      TOKEN_ID, TOKEN_DIV, TOKEN_ID,
+                      TOKEN_EOF
+                  }));
+    }
+
+    TEST_F(NextTokenTest, BlockCommentSeparatesTokens)
+    {
+        EXPECT_EQ(Lex("a /* c */ b"),
+                  (std::vector<token_type_t>{TOKEN_ID, TOKEN_ID, TOKEN_EOF}));
+    }
+
+    // Regression: a line comment leaves its LF in the stream, so the skip layer
+    // has to loop back to the blanks - one call of each is not enough.
+    TEST_F(NextTokenTest, ConsecutiveLineComments)
+    {
+        EXPECT_EQ(Lex("// a\n// b\nx"),
+                  (std::vector<token_type_t>{TOKEN_ID, TOKEN_EOF}));
+    }
+} // namespace
