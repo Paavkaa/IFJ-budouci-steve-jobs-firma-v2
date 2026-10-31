@@ -31,6 +31,14 @@ typedef struct
     lexer_error_t error;
 } lexer_t;
 
+typedef enum
+{
+    LEXER_SKIP_NONE,
+    LEXER_SKIP_SPACE,
+    LEXER_SKIP_LINE_END,
+    LEXER_SKIP_ERROR
+} lexer_skip_t;
+
 /* Resets *lexer and attaches the stream. The caller owns the struct, so it
  * must be zero-initialised before the first call - the allocation is skipped
  * when buf is non-NULL. Backs lexer_init, which uses the private instance. */
@@ -72,5 +80,7 @@ int lexer_escape_value(int c);
 void lexer_scan_string(lexer_t* lexer, token_t* token);
 
 bool lexer_scan_operator(lexer_t* lexer, token_t* token);
+
+lexer_skip_t lexer_skip_comment(lexer_t* lexer);
 
 #endif //IFJ_LEXER_INTERNAL_H
