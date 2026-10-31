@@ -83,6 +83,10 @@ void lexer_state_init(lexer_t* lexer, FILE* file)
     lexer->pos = 0;
     lexer->line = 1;
     lexer->col = 1;
+
+    lexer->paren_depth = 0;
+    lexer->logical_line_indent = 0; /* a count of spaces, not a column */
+    lexer->line_has_token = false;
 }
 
 void lexer_state_cleanup(lexer_t* lexer)
@@ -95,6 +99,10 @@ void lexer_state_cleanup(lexer_t* lexer)
     lexer->line = 1;
     lexer->col = 1;
     lexer->error = LEXER_NO_ERROR;
+
+    lexer->paren_depth = 0;
+    lexer->logical_line_indent = 0;
+    lexer->line_has_token = false;
 }
 
 void lexer_init(FILE* file)
@@ -114,7 +122,7 @@ void lexer_cleanup(void)
 static void skip_blanks(lexer_t* lexer)
 {
     int c;
-    while ((c = lexer_peek_char(lexer, 1)) == ' ' || c == '\t' || c == '\r' || c == '\n')
+    while ((c = lexer_peek_char(lexer, 1)) == ' ' || c == '\t' || c == '\r')
     {
         lexer_read_char(lexer);
     }
@@ -135,14 +143,36 @@ token_t lexer_next_token(void)
     do
     {
         skip_blanks(&l);
+        int line = l.line;
+        int col = l.col;
 
-        skipped = lexer_skip_comment(&l);
+        if (lexer_peek_char(&l, 1) == '\n')
+        {
+            skipped = lexer_skip_line_end(&l);
+        }
+        else
+        {
+            skipped = lexer_skip_comment(&l);
+
+            /* Both comment forms leave the LF in the stream on purpose, so the
+             * next turn of this loop hands it to lexer_skip_line_end - the one
+             * place that knows about paren_depth and token-less lines. */
+            if (skipped == LEXER_SKIP_LINE_END)
+            {
+                skipped = LEXER_SKIP_SPACE;
+            }
+        }
         if (skipped == LEXER_SKIP_ERROR)
         {
             return token;
         }
-        /* TODO #25: LEXER_SKIP_LINE_END tady vrátí TOKEN_NEWLINE,
-         * LEXER_SKIP_SPACE bude pokračovat ve smyčce */
+        if (skipped == LEXER_SKIP_LINE_END)
+        {
+            token.type = TOKEN_NEWLINE;
+            token.line = line;
+            token.col = col;
+            return token;
+        }
     } while (skipped != LEXER_SKIP_NONE);
 
     token.line = l.line;
@@ -171,6 +201,10 @@ token_t lexer_next_token(void)
         lexer_scan_operator(&l, &token);
     }
 
+    if (l.error == LEXER_NO_ERROR)
+    {
+        lexer_note_token(&l, &token);
+    }
     return token;
 }
 
@@ -690,4 +724,75 @@ lexer_skip_t lexer_skip_comment(lexer_t* lexer)
     }
 
     return LEXER_SKIP_NONE;
+}
+
+
+void lexer_note_token(lexer_t* lexer, const token_t* token)
+{
+    if (!lexer->line_has_token)
+    {
+        if (lexer->paren_depth == 0)
+        {
+            /* The token's own column, not the lexer's - by now the lexeme is
+             * committed and lexer->col already points past it. */
+            lexer->logical_line_indent = token->col - 1;
+        }
+        lexer->line_has_token = true;
+    }
+
+    if (token->type == TOKEN_LPAR)
+    {
+        lexer->paren_depth++;
+    }
+    else if (token->type == TOKEN_RPAR)
+    {
+
+        if (lexer->paren_depth > 0)
+        {
+            lexer->paren_depth--;
+        } else
+        {
+            lexer->error = LEXER_LEX_ERROR;
+        }
+    }
+
+    lexer->line_has_token = true;
+}
+
+lexer_skip_t lexer_skip_line_end(lexer_t* lexer)
+{
+    lexer_read_char(lexer);
+    lexer_commit(lexer);
+    if (lexer->paren_depth > 0)
+    {
+        int indent = 0;
+        while (lexer_peek_char(lexer, 1) == ' ')
+        {
+            lexer_read_char(lexer);
+            indent++;
+        }
+        lexer_commit(lexer);
+
+        int next = lexer_peek_char(lexer, 1);
+        if (next == '\n' || next == EOF)
+        {
+            return LEXER_SKIP_SPACE;
+        }
+
+        if (indent <= lexer->logical_line_indent)
+        {
+            lexer->error = LEXER_LEX_ERROR; // Check correct error number - spec. doesn't say it
+            return LEXER_SKIP_ERROR;
+        }
+
+        return LEXER_SKIP_SPACE;
+    }
+    if (lexer->line_has_token)
+    {
+        lexer->line_has_token = false;
+        return LEXER_SKIP_LINE_END;
+    } else
+    {
+        return LEXER_SKIP_SPACE;
+    }
 }

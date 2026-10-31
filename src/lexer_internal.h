@@ -29,6 +29,18 @@ typedef struct
     int line;
     int col;
     lexer_error_t error;
+
+    /* Logical line state (#25). A LF ends a logical line only at depth 0;
+     * inside brackets it is plain whitespace (Spec 1.2, p.3).
+     *   paren_depth         - open brackets not yet closed
+     *   logical_line_indent - spaces before the first physical line of the
+     *                         current logical line; a continuation line has
+     *                         to be indented strictly deeper than this
+     *   line_has_token      - whether a token was produced on this physical
+     *                         line; a line without one is ignored entirely */
+    size_t paren_depth;
+    int logical_line_indent;
+    bool line_has_token;
 } lexer_t;
 
 typedef enum
@@ -83,4 +95,7 @@ bool lexer_scan_operator(lexer_t* lexer, token_t* token);
 
 lexer_skip_t lexer_skip_comment(lexer_t* lexer);
 
+void lexer_note_token(lexer_t* lexer, const token_t* token);
+
+lexer_skip_t lexer_skip_line_end(lexer_t* lexer);
 #endif //IFJ_LEXER_INTERNAL_H
