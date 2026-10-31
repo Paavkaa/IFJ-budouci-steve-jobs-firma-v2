@@ -114,13 +114,11 @@ void lexer_cleanup(void)
 static void skip_blanks(lexer_t* lexer)
 {
     int c;
-    while ((c = lexer_read_char(lexer)) == ' ' || c == '\t' || c == '\r' || c == '\n')
+    while ((c = lexer_peek_char(lexer, 1)) == ' ' || c == '\t' || c == '\r' || c == '\n')
     {
+        lexer_read_char(lexer);
     }
-    if (c != EOF)
-    {
-        lexer_rewind(lexer, 1);
-    }
+
     lexer_commit(lexer);
 }
 
@@ -133,22 +131,19 @@ token_t lexer_next_token(void)
         return token;
     }
 
-    for (;;)
+    lexer_skip_t skipped;
+    do
     {
         skip_blanks(&l);
 
-        lexer_skip_t skipped = lexer_skip_comment(&l);
+        skipped = lexer_skip_comment(&l);
         if (skipped == LEXER_SKIP_ERROR)
         {
             return token;
         }
-        if (skipped == LEXER_SKIP_NONE)
-        {
-            break;
-        }
         /* TODO #25: LEXER_SKIP_LINE_END tady vrátí TOKEN_NEWLINE,
          * LEXER_SKIP_SPACE bude pokračovat ve smyčce */
-    }
+    } while (skipped != LEXER_SKIP_NONE);
 
     token.line = l.line;
     token.col = l.col;
