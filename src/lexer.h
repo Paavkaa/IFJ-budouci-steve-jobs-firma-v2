@@ -189,4 +189,13 @@ void lexer_cleanup(void);
 /* Returns the next token from the input stream. */
 token_t lexer_next_token(void);
 
+typedef struct
+{
+    int code;
+    int line;
+    int col;
+} lexer_status_t;
+
+lexer_status_t lexer_status(void);
+
 #endif //IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_LEXER_H

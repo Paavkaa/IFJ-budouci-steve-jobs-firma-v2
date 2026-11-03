@@ -796,3 +796,23 @@ lexer_skip_t lexer_skip_line_end(lexer_t* lexer)
         return LEXER_SKIP_SPACE;
     }
 }
+
+lexer_status_t lexer_status(void)
+{
+    lexer_status_t status = {.code = 0, .line = l.line, .col = l.col};
+
+    switch (l.error)
+    {
+    case LEXER_NO_ERROR:
+        break;
+    case LEXER_LEX_ERROR:
+        status.code = 1;
+        break;
+    case LEXER_READ_ERROR:
+    case LEXER_ALLOC_ERROR:
+        status.code = 99;
+        break;
+    }
+
+    return status;
+}
