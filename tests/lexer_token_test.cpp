@@ -2,9 +2,8 @@
 // Unlike the scanner tests this one goes through the public API - the dispatch
 // runs on the lexer's private instance, unreachable from the test.
 //
-// Error cases are deliberately absent: a failure surfaces as TOKEN_EOF with the
-// error left on the private instance, so through the public API a bad character
-// is indistinguishable from end of input. They land here once #27 settles it.
+// Error cases go through lexer_status(): through the public API a rejected
+// character is just TOKEN_EOF, the exit code is the only observable difference.
 #include <gtest/gtest.h>
 
 #include <cstdlib>
@@ -132,5 +131,65 @@ namespace
     {
         EXPECT_EQ(Lex("// a\n// b\nx"),
                   (std::vector<token_type_t>{TOKEN_ID, TOKEN_EOF}));
+    }
+
+    // --- status (#27) --------------------------------------------------------
+    // Lex() drains to TOKEN_EOF, so the status it leaves behind is the final one.
+
+    TEST_F(NextTokenTest, ValidInputReportsNoError)
+    {
+        Lex("val x = 1\nval y = 2\n");
+        EXPECT_EQ(lexer_status().code, 0);
+    }
+
+    // An unknown character has no scanner of its own, so it falls through to the
+    // operator scanner, which rejects it - Spec §6, s.18: that is exit code 1.
+    TEST_F(NextTokenTest, UnknownCharacterIsExitCode1)
+    {
+        Lex("a # b");
+        const lexer_status_t status = lexer_status();
+        EXPECT_EQ(status.code, 1);
+        EXPECT_EQ(status.line, 1);
+        EXPECT_EQ(status.col, 3);
+    }
+
+    TEST_F(NextTokenTest, PositionPointsAtTheOffendingLexeme)
+    {
+        Lex("a\nb\n  # x");
+        const lexer_status_t status = lexer_status();
+        EXPECT_EQ(status.line, 3);
+        EXPECT_EQ(status.col, 3);
+    }
+
+    // main's drain loop keeps calling after the error, so the error has to be
+    // sticky: no further token, and the reported position must not drift.
+    TEST_F(NextTokenTest, ErrorIsSticky)
+    {
+        Lex("a # b");
+        const lexer_status_t first = lexer_status();
+
+        EXPECT_EQ(lexer_next_token().type, TOKEN_EOF);
+        const lexer_status_t second = lexer_status();
+
+        EXPECT_EQ(second.code, first.code);
+        EXPECT_EQ(second.line, first.line);
+        EXPECT_EQ(second.col, first.col);
+    }
+
+    TEST_F(NextTokenTest, UnterminatedBlockCommentIsExitCode1)
+    {
+        Lex("/* a");
+        EXPECT_EQ(lexer_status().code, 1);
+    }
+
+    // Spec §1.1, s.3: a block comment containing an LF ends the line, so no
+    // token may follow it on that line - a lexical error, not a parse error.
+    TEST_F(NextTokenTest, TokenAfterMultilineBlockCommentIsExitCode1)
+    {
+        Lex("/* a\nb */ x");
+        const lexer_status_t status = lexer_status();
+        EXPECT_EQ(status.code, 1);
+        EXPECT_EQ(status.line, 2);
+        EXPECT_EQ(status.col, 6);
     }
 } // namespace
