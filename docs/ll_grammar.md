@@ -50,3 +50,13 @@
 
 27: <body> -> TOKEN_ASSIGN <expr> TOKEN_NEWLINE
 28: <body> -> TOKEN_NEWLINE <block>
+
+29: <block> -> TOKEN_INDENT <stmt_list> TOKEN_DEDENT
+
+30: <stmt_list> -> <stmt> <stmt_end>
+
+31: <stmt> -> TOKEN_LPAR TOKEN_RPAR
+
+32: <stmt_end> -> TOKEN_NEWLINE <after_nl>
+33: <after_nl> -> <stmt_list>
+34: <after_nl> -> ε
