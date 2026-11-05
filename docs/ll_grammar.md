@@ -55,8 +55,44 @@
 
 30: <stmt_list> -> <stmt> <stmt_end>
 
-31: <stmt> -> TOKEN_LPAR TOKEN_RPAR
+31: <stmt> -> <var_def>
+32: <stmt> -> <id_stmt>
+33: <stmt> -> <expr>
+34: <stmt> -> <return_stmt>
+35: <stmt> -> <if_stmt>
+36: <stmt> -> <while_stmt>
 
-32: <stmt_end> -> TOKEN_NEWLINE <after_nl>
-33: <after_nl> -> <stmt_list>
-34: <after_nl> -> ε
+37: <stmt_end> -> TOKEN_NEWLINE <after_nl>
+38: <stmt_end> -> TOKEN_SEMICOLON <after_semi>
+39: <stmt_end> -> ε
+
+40: <after_nl> -> <stmt_list>
+41: <after_nl> -> TOKEN_NEWLINE <after_nl>
+42: <after_nl> -> ε
+
+43: <after_semi> -> <stmt> <stmt_end>
+44: <after_semi> -> TOKEN_NEWLINE <after_nl>
+45: <after_semi> -> ε
+
+46: <var_def> -> TOKEN_VAL <var_decl>
+47: <var_def> -> TOKEN_VAR <var_decl>
+
+48: <var_decl> -> TOKEN_ID <opt_annotation> TOKEN_ASSIGN <expr>
+
+49: <opt_annotation> -> TOKEN_COLON <type>
+50: <opt_annotation> -> ε
+
+51: <id_stmt> -> TOKEN_ID <after_id>
+
+52: <after_id> -> TOKEN_ASSIGN <expr>
+53: <after_id> -> TOKEN_LPAR <arg_list> TOKEN_RPAR
+54: <after_id> -> <expr_rest>
+# <expr_rest> resumes the precedence parser with the consumed TOKEN_ID as its left operand
+# It may consume nothing and must stop before TOKEN_ASSIGN, TOKEN_NEWLINE, TOKEN_SEMICOLON and TOKEN_DEDENT
+# TOKEN_ASSIGN isn't an expression operator
+
+55: <arg_list> -> ε
+56: <arg_list> -> <expr> <arg_list_rest>
+
+57: <arg_list_rest> -> TOKEN_COMMA <expr> <arg_list_rest>
+58: <arg_list_rest> -> ε
