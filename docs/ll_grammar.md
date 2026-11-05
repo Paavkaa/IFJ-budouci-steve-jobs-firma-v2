@@ -96,3 +96,17 @@
 
 57: <arg_list_rest> -> TOKEN_COMMA <expr> <arg_list_rest>
 58: <arg_list_rest> -> ε
+
+59: <if_stmt> -> TOKEN_IF <expr> TOKEN_THEN TOKEN_NEWLINE <block> TOKEN_ELSE TOKEN_NEWLINE <block>
+
+60: <while_stmt> -> TOKEN_WHILE <expr> TOKEN_DO TOKEN_NEWLINE <block>
+
+61: <return_stmt> -> TOKEN_RETURN <return_rest>
+
+62: <return_rest> -> <expr>
+63: <return_rest> -> ε
+
+# Expressions must stop at TOKEN_THEN and TOKEN_DO
+# Empty return is Unit-only and needs to be checked
+# If and While functions end with a TOKEN_DEDENT
+# Else is mandatory
