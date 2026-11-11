@@ -49,6 +49,7 @@ typedef struct
      *                   but next_token returns one token per call
      *   line_start    - a logical line has begun and its indentation has not
      *                   been compared against the stack yet */
+    int line_indent;
     int indent_stack[64];
     size_t indent_depth;
     int pending_dedent;

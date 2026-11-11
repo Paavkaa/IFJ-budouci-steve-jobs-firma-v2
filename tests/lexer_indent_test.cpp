@@ -212,4 +212,51 @@ namespace
                       TOKEN_ELSE, TOKEN_NEWLINE, TOKEN_INDENT, TOKEN_ID,
                       TOKEN_DEDENT, TOKEN_EOF}));
     }
+
+    // --- only spaces count as indentation ------------------------------------
+    //
+    // Spec 1.2, p.3 measures the indentation as the number of spaces at the
+    // start of the line, which is not the same as the column the first token
+    // sits in: a comment behaves as whitespace and must not widen it.
+
+    TEST_F(IndentTest, CommentBeforeTheFirstTokenDoesNotWidenTheIndent)
+    {
+        EXPECT_EQ(Lex("def main(): Unit =\n  /* init */ val x = 1\n  print(x)\n"),
+                  (std::vector<token_type_t>{
+                      TOKEN_DEF, TOKEN_ID, TOKEN_LPAR, TOKEN_RPAR, TOKEN_COLON,
+                      TOKEN_UNIT, TOKEN_ASSIGN, TOKEN_NEWLINE, TOKEN_INDENT,
+                      TOKEN_VAL, TOKEN_ID, TOKEN_ASSIGN, TOKEN_INT_LIT,
+                      TOKEN_NEWLINE, TOKEN_ID, TOKEN_LPAR, TOKEN_ID, TOKEN_RPAR,
+                      TOKEN_NEWLINE, TOKEN_DEDENT, TOKEN_EOF}));
+    }
+
+    TEST_F(IndentTest, CommentInsideABlockDoesNotOpenANestedBlock)
+    {
+        const std::string input =
+            "def main(): Unit =\n  val x = 1\n  /* twice */ val y = x + x\n";
+        EXPECT_EQ(Count(input, TOKEN_INDENT), 1);
+        EXPECT_EQ(Count(input, TOKEN_DEDENT), 1);
+    }
+
+    TEST_F(IndentTest, CommentBeforeTheFirstLineDoesNotOpenABlock)
+    {
+        std::vector<token_type_t> types = Lex("/* prolog */ def main(): Unit =\n");
+        ASSERT_FALSE(types.empty());
+        EXPECT_EQ(types.front(), TOKEN_DEF);
+        EXPECT_EQ(Count("/* prolog */ def main(): Unit =\n", TOKEN_INDENT), 0);
+    }
+
+    // The indent is a count of spaces, so neither a tab-free carriage return
+    // nor the bytes of a non-ASCII comment may contribute to it.
+    TEST_F(IndentTest, CarriageReturnIsNotIndentation)
+    {
+        EXPECT_EQ(Count("a\n\r b", TOKEN_INDENT), 0);
+    }
+
+    TEST_F(IndentTest, NonAsciiCommentDoesNotWidenTheIndent)
+    {
+        EXPECT_EQ(Count("a\n  b\n  /* \xc5\xbelu\xc5\xa5ou\xc4\x8dk\xc3\xbd */ c\nd",
+                        TOKEN_INDENT),
+                  1);
+    }
 }

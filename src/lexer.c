@@ -88,6 +88,7 @@ void lexer_state_init(lexer_t* lexer, FILE* file)
     lexer->logical_line_indent = 0; /* a count of spaces, not a column */
     lexer->line_has_token = false;
 
+    lexer->line_indent = 0;
     lexer->indent_stack[0] = 0;
     lexer->indent_depth = 1;
     lexer->pending_dedent = 0;
@@ -108,6 +109,7 @@ void lexer_state_cleanup(lexer_t* lexer)
     lexer->paren_depth = 0;
     lexer->logical_line_indent = 0;
     lexer->line_has_token = false;
+    lexer->line_indent = 0;
     lexer->indent_stack[0] = 0;
     lexer->indent_depth = 1;
     lexer->pending_dedent = 0;
@@ -124,15 +126,24 @@ void lexer_cleanup(void)
     lexer_state_cleanup(&l);
 }
 
-/* Consumes blanks and commits them, so pos == 0 holds for every scanner.
- * TODO #25: LF leaves this set once it becomes TOKEN_NEWLINE.
- * the indentation measurement, not separators to discard. */
+/* Consumes blanks and commits them, so pos == 0 holds for every scanner. */
 static void skip_blanks(lexer_t* lexer)
 {
+    bool measure = lexer->line_start && lexer->col == 1;
+    bool leading = true;
+    int spaces = 0;
     bool saw_tab = false;
     int c;
     while ((c = lexer_peek_char(lexer, 1)) == ' ' || c == '\t' || c == '\r')
     {
+        if (c == ' ' && leading)
+        {
+            spaces++;
+        }
+        else
+        {
+            leading = false;
+        }
         if (c == '\t')
         {
             saw_tab = true;
@@ -141,6 +152,11 @@ static void skip_blanks(lexer_t* lexer)
     }
 
     lexer_commit(lexer);
+
+    if (measure)
+    {
+        lexer->line_indent = spaces;
+    }
 
     if (saw_tab && lexer->line_start && c != '\n' && c != EOF)
     {
@@ -225,8 +241,7 @@ token_t lexer_next_token(void)
 
     if (l.line_start && l.paren_depth == 0)
     {
-        int indent = l.col - 1;
-        // E1-E4:      indent > vrchol  -> push, TOKEN_INDENT, return
+        int indent = l.line_indent;
         if (indent > l.indent_stack[l.indent_depth - 1] && l.indent_depth < 64)
         {
             l.indent_stack[l.indent_depth++] = indent;
@@ -808,9 +823,7 @@ void lexer_note_token(lexer_t* lexer, const token_t* token)
     {
         if (lexer->paren_depth == 0)
         {
-            /* The token's own column, not the lexer's - by now the lexeme is
-             * committed and lexer->col already points past it. */
-            lexer->logical_line_indent = token->col - 1;
+            lexer->logical_line_indent = lexer->line_indent;
         }
         lexer->line_has_token = true;
     }
