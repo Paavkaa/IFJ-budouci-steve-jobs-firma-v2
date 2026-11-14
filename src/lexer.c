@@ -87,6 +87,12 @@ void lexer_state_init(lexer_t* lexer, FILE* file)
     lexer->paren_depth = 0;
     lexer->logical_line_indent = 0; /* a count of spaces, not a column */
     lexer->line_has_token = false;
+
+    lexer->line_indent = 0;
+    lexer->indent_stack[0] = 0;
+    lexer->indent_depth = 1;
+    lexer->pending_dedent = 0;
+    lexer->line_start = true;
 }
 
 void lexer_state_cleanup(lexer_t* lexer)
@@ -103,6 +109,11 @@ void lexer_state_cleanup(lexer_t* lexer)
     lexer->paren_depth = 0;
     lexer->logical_line_indent = 0;
     lexer->line_has_token = false;
+    lexer->line_indent = 0;
+    lexer->indent_stack[0] = 0;
+    lexer->indent_depth = 1;
+    lexer->pending_dedent = 0;
+    lexer->line_start = true;
 }
 
 void lexer_init(FILE* file)
@@ -115,19 +126,42 @@ void lexer_cleanup(void)
     lexer_state_cleanup(&l);
 }
 
-/* Consumes blanks and commits them, so pos == 0 holds for every scanner.
- * TODO #25: LF leaves this set once it becomes TOKEN_NEWLINE.
- * TODO #26: must run AFTER the indent layer - at line start the blanks are
- * the indentation measurement, not separators to discard. */
+/* Consumes blanks and commits them, so pos == 0 holds for every scanner. */
 static void skip_blanks(lexer_t* lexer)
 {
+    bool measure = lexer->line_start && lexer->col == 1;
+    bool leading = true;
+    int spaces = 0;
+    bool saw_tab = false;
     int c;
     while ((c = lexer_peek_char(lexer, 1)) == ' ' || c == '\t' || c == '\r')
     {
+        if (c == ' ' && leading)
+        {
+            spaces++;
+        }
+        else
+        {
+            leading = false;
+        }
+        if (c == '\t')
+        {
+            saw_tab = true;
+        }
         lexer_read_char(lexer);
     }
 
     lexer_commit(lexer);
+
+    if (measure)
+    {
+        lexer->line_indent = spaces;
+    }
+
+    if (saw_tab && lexer->line_start && c != '\n' && c != EOF)
+    {
+        lexer->error = LEXER_LEX_ERROR;
+    }
 }
 
 token_t lexer_next_token(void)
@@ -140,9 +174,22 @@ token_t lexer_next_token(void)
     }
 
     lexer_skip_t skipped;
+    if (l.pending_dedent > 0)
+    {
+        l.pending_dedent--;
+        token.type = TOKEN_DEDENT;
+        token.line = l.line;
+        token.col = l.col;
+        return token;
+    }
+
     do
     {
         skip_blanks(&l);
+        if (l.error != LEXER_NO_ERROR)
+        {
+            return token;
+        }
         int line = l.line;
         int col = l.col;
 
@@ -171,9 +218,11 @@ token_t lexer_next_token(void)
             token.type = TOKEN_NEWLINE;
             token.line = line;
             token.col = col;
+            l.line_start = true;
             return token;
         }
-    } while (skipped != LEXER_SKIP_NONE);
+    }
+    while (skipped != LEXER_SKIP_NONE);
 
     token.line = l.line;
     token.col = l.col;
@@ -181,7 +230,48 @@ token_t lexer_next_token(void)
     int c = lexer_peek_char(&l, 1);
     if (c == EOF)
     {
+        if (l.indent_depth > 1)
+        {
+            l.pending_dedent = (int)(l.indent_depth - 2);
+            l.indent_depth = 1;
+            token.type = TOKEN_DEDENT;
+        }
         return token;
+    }
+
+    if (l.line_start && l.paren_depth == 0)
+    {
+        int indent = l.line_indent;
+        if (indent > l.indent_stack[l.indent_depth - 1] && l.indent_depth < 64)
+        {
+            l.indent_stack[l.indent_depth++] = indent;
+            token.type = TOKEN_INDENT;
+            l.line_start = false;
+            return token;
+        }
+
+        if (indent < l.indent_stack[l.indent_depth - 1])
+        {
+            while (indent < l.indent_stack[l.indent_depth - 1])
+            {
+                l.indent_depth--;
+                l.pending_dedent++;
+            }
+
+
+            if (indent != l.indent_stack[l.indent_depth - 1])
+            {
+                l.error = LEXER_LEX_ERROR;
+                return token;
+            }
+
+            l.pending_dedent--;
+            token.type = TOKEN_DEDENT;
+            l.line_start = false;
+            return token;
+        }
+
+        l.line_start = false;
     }
 
     if (is_id_start(c))
@@ -733,9 +823,7 @@ void lexer_note_token(lexer_t* lexer, const token_t* token)
     {
         if (lexer->paren_depth == 0)
         {
-            /* The token's own column, not the lexer's - by now the lexeme is
-             * committed and lexer->col already points past it. */
-            lexer->logical_line_indent = token->col - 1;
+            lexer->logical_line_indent = lexer->line_indent;
         }
         lexer->line_has_token = true;
     }
@@ -746,11 +834,11 @@ void lexer_note_token(lexer_t* lexer, const token_t* token)
     }
     else if (token->type == TOKEN_RPAR)
     {
-
         if (lexer->paren_depth > 0)
         {
             lexer->paren_depth--;
-        } else
+        }
+        else
         {
             lexer->error = LEXER_LEX_ERROR;
         }
@@ -791,7 +879,8 @@ lexer_skip_t lexer_skip_line_end(lexer_t* lexer)
     {
         lexer->line_has_token = false;
         return LEXER_SKIP_LINE_END;
-    } else
+    }
+    else
     {
         return LEXER_SKIP_SPACE;
     }

@@ -207,12 +207,13 @@ namespace
                       TOKEN_EOF}));
     }
 
+    // The indented first line opens a block, hence the leading INDENT (#26).
     TEST_F(LogicalLineTest, ContinuationShallowerThanTheLineStartIsRejected)
     {
         EXPECT_EQ(Lex("  a(1,\n 2)"),
                   (std::vector<token_type_t>{
-                      TOKEN_ID, TOKEN_LPAR, TOKEN_INT_LIT, TOKEN_COMMA,
-                      TOKEN_EOF}));
+                      TOKEN_INDENT, TOKEN_ID, TOKEN_LPAR, TOKEN_INT_LIT,
+                      TOKEN_COMMA, TOKEN_EOF}));
     }
 
     // The baseline is the logical line, not column zero.
@@ -220,8 +221,28 @@ namespace
     {
         EXPECT_EQ(Lex("    a(1,\n      2)"),
                   (std::vector<token_type_t>{
-                      TOKEN_ID, TOKEN_LPAR, TOKEN_INT_LIT, TOKEN_COMMA,
-                      TOKEN_INT_LIT, TOKEN_RPAR, TOKEN_EOF}));
+                      TOKEN_INDENT, TOKEN_ID, TOKEN_LPAR, TOKEN_INT_LIT,
+                      TOKEN_COMMA, TOKEN_INT_LIT, TOKEN_RPAR, TOKEN_DEDENT,
+                      TOKEN_EOF}));
+    }
+
+    // The baseline is a count of spaces, not the column of the first token, so
+    // a comment in front of it must not raise the bar for the continuation.
+    TEST_F(LogicalLineTest, CommentBeforeTheLineStartDoesNotRaiseTheBaseline)
+    {
+        EXPECT_EQ(Lex("x\n  /* c */ a(1,\n    2)"),
+                  (std::vector<token_type_t>{
+                      TOKEN_ID, TOKEN_NEWLINE, TOKEN_INDENT, TOKEN_ID,
+                      TOKEN_LPAR, TOKEN_INT_LIT, TOKEN_COMMA, TOKEN_INT_LIT,
+                      TOKEN_RPAR, TOKEN_DEDENT, TOKEN_EOF}));
+    }
+
+    TEST_F(LogicalLineTest, BaselineBehindACommentStillRejectsAFlatContinuation)
+    {
+        EXPECT_EQ(Lex("x\n  /* c */ a(1,\n  2)"),
+                  (std::vector<token_type_t>{
+                      TOKEN_ID, TOKEN_NEWLINE, TOKEN_INDENT, TOKEN_ID,
+                      TOKEN_LPAR, TOKEN_INT_LIT, TOKEN_COMMA, TOKEN_EOF}));
     }
 
     // Blank lines are ignored everywhere, so there is nothing to indent.
