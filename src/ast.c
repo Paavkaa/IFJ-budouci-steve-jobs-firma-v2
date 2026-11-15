@@ -1,3 +1,9 @@
+/*
+Implementace prekladace imperativniho jazyka IFJ26
+Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
+Autori: xpytlia00 - Adam Pytlik
+*/
+
 #include <stdlib.h>
 #include <string.h>
 #include "ast.h"
@@ -9,13 +15,19 @@ typedef struct Block {
     unsigned char data[];
 } Block;
 
+/* Blocks chain through prev, cur is the newest and used is its fill level */
 static Block *cur;
 static size_t used;
 
+/*
+Allocates n bytes from the current arena block, rounded up for alignment.
+Starts a new zeroed block when the current one is full or if n is too large.
+NULL if allocation fails.
+*/
 static void *arena_alloc(size_t n) {
     const size_t align = sizeof(max_align_t);
 
-    n = ((n + align - 1) / align) * align; /* callers may pass different sizes */
+    n = ((n + align - 1) / align) * align;
     size_t cap = BLOCK;
     if (n > BLOCK) {
         cap = n;
@@ -60,4 +72,11 @@ void list_append(List *list, Node *node) {
     }
     list->tail->next = node;
     list->tail = node;
+}
+
+char *ast_strdup(const char *s) {
+    size_t n = strlen(s) + 1;
+    char *p = arena_alloc(n);
+    if (p != NULL) memcpy(p, s, n);
+    return p;
 }

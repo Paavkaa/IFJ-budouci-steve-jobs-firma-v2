@@ -1,3 +1,9 @@
+/*
+Implementace prekladace imperativniho jazyka IFJ26
+Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
+Autori: xpytlia00 - Adam Pytlik
+*/
+
 #ifndef IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_AST_H
 #define IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_AST_H
 
@@ -48,58 +54,59 @@ typedef enum {
     N_CAST
 } NodeKind;
 
-/* Ownership contract: every node and every string stored in one is allocated
-   from a single arena. ast_release_all() frees the whole arena once, when
-   compilation ends; there is no per-node free. Callers must pass strings the
-   arena owns. */
-
+/* Nodes and names live in the arena, never free either individually */
 struct Node {
     NodeKind kind;
     Pos pos;
     Node *next;
 
     union {
-        struct { List items; } program; /* N_PROGRAM */
-        struct { const char *name; List param_lists; 
-            Type ret_type; bool has_ret_type;
-            Node *body; bool is_main; } func_def; /* N_FUNC_DEF */
-        struct { List params; } param_list; /* N_PARAM_LIST */
-        struct { List args; } arg_list; /* N_ARG_LIST */
-        struct { const char *name; Type type; } param; /* N_PARAM */
-        struct { Node *receiver; List methods; } ext_block; /* N_EXT_BLOCK */
+        struct { List items; } program;
         struct { const char *name; List param_lists;
             Type ret_type; bool has_ret_type;
-            Node *body; } ext_method; /* N_EXT_METHOD */
+            Node *body; bool is_main; } func_def;
+        struct { List params; } param_list;
+        struct { List args; } arg_list;
+        struct { const char *name; Type type; } param;
+        struct { Node *receiver; List methods; } ext_block;
+        struct { const char *name; List param_lists;
+            Type ret_type; bool has_ret_type;
+            Node *body; } ext_method;
 
         struct { bool is_var; const char *name; Type ann_type;
-            bool has_annotation; Node *init; } var_def; /* N_VAR_DEF */
-        struct { const char *name; Node *value; } assign; /* N_ASSIGN */
-        struct { const char *name; List arg_lists; } call_stmt; /* N_CALL_STMT */
-        struct { Node *expr; } expr_stmt; /* N_EXPR_STMT */
-        struct { Node *value; } return_stmt; /* N_RETURN_STMT */
-        struct { Node *cond, *then_body, *else_body; } if_stmt; /* N_IF_STMT */
-        struct { Node *cond, *body; } while_stmt; /* N_WHILE_STMT */
+            bool has_annotation; Node *init; } var_def;
+        struct { const char *name; Node *value; } assign;
+        struct { const char *name; List arg_lists; } call_stmt;
+        struct { Node *expr; } expr_stmt;
+        struct { Node *value; } return_stmt;
+        struct { Node *cond, *then_body, *else_body; } if_stmt;
+        struct { Node *cond, *body; } while_stmt;
         struct { const char *name; Node *from; RangeOp range; Node *to;
-            Node *step; List guards; Node *body; } for_stmt; /* N_FOR_STMT */
-        struct { List stmts; } block; /* N_BLOCK */
+            Node *step; List guards; Node *body; } for_stmt;
+        struct { List stmts; } block;
 
-        struct { int64_t value; } int_lit; /* N_INT_LIT */
-        struct { double value; } double_lit; /* N_DOUBLE_LIT */
-        struct { const char *value; } string_lit; /* N_STRING_LIT */
-        struct { bool value; } bool_lit; /* N_BOOL_LIT */
-        struct { const char *name; } ident; /* N_IDENT */
-        struct { token_type_t op; Node *lhs, *rhs; } bin_op; /* N_BIN_OP */
-        struct { token_type_t op; Node *operand; } unary_op; /* N_UNARY_OP */
-        struct { const char *name; List arg_lists; } call; /* N_CALL */
-        struct { Node *receiver; const char *name; List arg_lists; } member; /* N_MEMBER */
-        struct { Node *cond, *then_body, *else_body; } if_expr; /* N_IF_EXPR */
-        struct { Type from, to; Node *operand; } cast; /* N_CAST */
-        
+        struct { int64_t value; } int_lit;
+        struct { double value; } double_lit;
+        struct { const char *value; } string_lit;
+        struct { bool value; } bool_lit;
+        struct { const char *name; } ident;
+        struct { token_type_t op; Node *lhs, *rhs; } bin_op;
+        struct { token_type_t op; Node *operand; } unary_op;
+        struct { const char *name; List arg_lists; } call;
+        struct { Node *receiver; const char *name; List arg_lists; } member;
+        struct { Node *cond, *then_body, *else_body; } if_expr;
+        struct { Type from, to; Node *operand; } cast;
+
     };
 };
 
+/* Allocates a zeroed node of its given kind, NULL if allocation fails */
 Node *ast_new(NodeKind kind, int line, int col);
+/* Frees every arena block and resets the allocator */
 void  ast_release_all(void);
+/* Appends node, empty list gets both ends set */
 void  list_append(List *list, Node *node);
+/* Copies s into the arena and returns a copy, NULL if allocation fails */
+char *ast_strdup(const char *s);
 
 #endif //IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_AST_H
