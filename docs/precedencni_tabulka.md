@@ -36,6 +36,7 @@
 - priority a asociativita operátorů: Specifikace, §3, s. 7
 - pravidla konstrukce tabulky: IFJ, přednáška VIII, s. 8-12
 - návratové kódy: Specifikace, §6, s. 18
+- pravidla redukce, podle kterých se redukují handle: `pravidla_redukce.md`
 
 ## Chybové buňky a jejich návratové kódy
 
