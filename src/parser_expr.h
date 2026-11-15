@@ -6,45 +6,29 @@ Autori: Vojtech Tmej xtmejvo00
 
 #ifndef IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
 #define IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
-#include <stddef.h>
+#include "ast.h"
 
-/* The full node definition lives in ast.h; an incomplete type is enough here */
-typedef struct Node Node;
+/* TODO: docasne, nez parser.c prevezme sdileny parser_status() (viz #36) */
+int parse_expr_status(void);
 
+/* Precedencni analyza jednoho vyrazu. Rozhoduje tabulka v
+   docs/precedencni_tabulka.md a pravidla v docs/pravidla_redukce.md.
+
+   Vraci koren AST vyrazu, pri chybe NULL. Kod chyby vrati
+   parse_expr_status(): 2 syntaxe, 99 alokace (Spec 6, s. 18).
+
+   TODO (#36): prvni token vyrazu cte zatim parse_expr sam do vlastni
+   staticke promenne. Volajici tedy nesmi predem nic nacist a na ukoncujici
+   token nedosahne; oboji se spravi az presunem do sdileneho stavu parseru.
+
+   Token, na kterem analyza skoncila, tedy prvni token za vyrazem:
+   - pri uspechu zustava precteny jako lookahead a patri volajicimu, ktery
+     od nej pokracuje,
+   - pri chybe ho uvolni parse_expr, protoze zadny dalsi preklad nenasleduje.
+
+   Retezce, ktere lexer alokoval pro TOKEN_ID a TOKEN_STRING_LIT uvnitr
+   vyrazu, uvolni parse_expr. Co z nich ma prezit, drzi AST jako vlastni
+   kopii. */
 Node *parse_expr(void);
-
-typedef enum
-{
-    IT_TERM,
-    IT_NONTERM,
-    IT_MARK
-} item_kind_t;
-
-typedef enum
-{
-    SYM_UPLUS, SYM_UMINUS,
-    SYM_MUL, SYM_DIV,
-    SYM_PLUS, SYM_MINUS,
-    SYM_LT, SYM_LEQ, SYM_GT, SYM_GEQ,
-    SYM_EQ, SYM_NEQ,
-    SYM_LPAR, SYM_RPAR,
-    SYM_ID,
-    SYM_DOLLAR,
-    SYM_COUNT
-} sym_t;
-
-typedef struct
-{
-    item_kind_t kind;
-    int sym;
-    Node *node;
-} item_t;
-
-typedef struct
-{
-    item_t *items;
-    size_t cap;
-    size_t len;
-} stack_t;
 
 #endif //IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
