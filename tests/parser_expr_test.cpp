@@ -260,4 +260,107 @@ TEST(ExprAst, ReturnsNullOnError) {
     EXPECT_EQ(parsed.root(), nullptr);
 }
 
+
+// --- Relacni operatory a zavorky (#39) ------------------------------------
+
+// Kazdy operator hladin 4 a 5 musi postavit vlastni uzel. Radky tabulky,
+// na ktere se zadny test nepodiva, jsou presne ty, kde se schova posunuta
+// bunka, takze tady jde o pokryti, ne o chytrost.
+TEST(ExprRelational, EveryOperatorBuildsItsOwnNode) {
+    const struct {
+        const char *src;
+        token_type_t op;
+    } cases[] = {
+        {"a < b\n", TOKEN_LT},
+        {"a <= b\n", TOKEN_LEQ},
+        {"a > b\n", TOKEN_GT},
+        {"a >= b\n", TOKEN_GEQ},
+        {"a == b\n", TOKEN_EQ},
+        {"a != b\n", TOKEN_NEQ},
+    };
+
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.src);
+        const ParsedExpr parsed(c.src);
+
+        ASSERT_EQ(parsed.status(), 0);
+        ASSERT_NE(parsed.root(), nullptr);
+        ASSERT_EQ(parsed.root()->kind, N_BIN_OP);
+        EXPECT_EQ(parsed.root()->bin_op.op, c.op);
+        EXPECT_EQ(parsed.root()->bin_op.lhs->kind, N_IDENT);
+        EXPECT_EQ(parsed.root()->bin_op.rhs->kind, N_IDENT);
+    }
+}
+
+// Hladina 4 je nad hladinami 2 a 3, takze relace je korenem a aritmetika
+// visi pod ni z obou stran
+TEST(ExprRelational, RelationSitsAboveArithmetic) {
+    const ParsedExpr parsed("a + b < c * d\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+
+    const Node *root = parsed.root();
+    ASSERT_EQ(root->kind, N_BIN_OP);
+    EXPECT_EQ(root->bin_op.op, TOKEN_LT);
+    ASSERT_EQ(root->bin_op.lhs->kind, N_BIN_OP);
+    EXPECT_EQ(root->bin_op.lhs->bin_op.op, TOKEN_PLUS);
+    ASSERT_EQ(root->bin_op.rhs->kind, N_BIN_OP);
+    EXPECT_EQ(root->bin_op.rhs->bin_op.op, TOKEN_MUL);
+}
+
+// Skutecne vnorene zavorky, ne dvoje vedle sebe: ((a + b) * c) - d
+TEST(ExprRelational, NestedParensNestTheTree) {
+    const ParsedExpr parsed("((a + b) * c) - d\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+
+    const Node *root = parsed.root();
+    ASSERT_EQ(root->kind, N_BIN_OP);
+    EXPECT_EQ(root->bin_op.op, TOKEN_MINUS);
+    EXPECT_EQ(root->bin_op.rhs->kind, N_IDENT);
+
+    const Node *mul = root->bin_op.lhs;
+    ASSERT_EQ(mul->kind, N_BIN_OP);
+    EXPECT_EQ(mul->bin_op.op, TOKEN_MUL);
+    ASSERT_EQ(mul->bin_op.lhs->kind, N_BIN_OP);
+    EXPECT_EQ(mul->bin_op.lhs->bin_op.op, TOKEN_PLUS);
+    EXPECT_EQ(mul->bin_op.rhs->kind, N_IDENT);
+}
+
+// Kolikrat zavorku obalis, tolikrat ji pravidlo 2 zahodi
+TEST(ExprRelational, RepeatedParensCollapse) {
+    const ParsedExpr parsed("((a))\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+    EXPECT_EQ(parsed.root()->kind, N_IDENT);
+}
+
+// Bunka [-u, -u] je '<', tedy pravoasociativni: '- -a' je '-(-a)'.
+// Je to jedina pravoasociativni hladina v cele tabulce.
+TEST(ExprRelational, DoubleUnaryMinusNests) {
+    const ParsedExpr parsed("- -a\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+
+    const Node *root = parsed.root();
+    ASSERT_EQ(root->kind, N_UNARY_OP);
+    EXPECT_EQ(root->unary_op.op, TOKEN_MINUS);
+    ASSERT_EQ(root->unary_op.operand->kind, N_UNARY_OP);
+    EXPECT_EQ(root->unary_op.operand->unary_op.operand->kind, N_IDENT);
+}
+
+// '+' na String je pro parser obycejne scitani; ze String + String neni
+// Int resi az semanticka analyza, ne precedencni tabulka
+TEST(ExprRelational, StringConcatPassesTheParser) {
+    const ParsedExpr parsed("\"a\" + \"b\"\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+
+    const Node *root = parsed.root();
+    ASSERT_EQ(root->kind, N_BIN_OP);
+    EXPECT_EQ(root->bin_op.op, TOKEN_PLUS);
+    EXPECT_EQ(root->bin_op.lhs->kind, N_STRING_LIT);
+    EXPECT_EQ(root->bin_op.rhs->kind, N_STRING_LIT);
+}
+
 }  // namespace
