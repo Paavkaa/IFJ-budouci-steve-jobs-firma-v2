@@ -1,3 +1,9 @@
+/*
+Implementace prekladace imperativniho jazyka IFJ26
+Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
+Autori: xtmejvo00 - Vojtech Tmej, xpavelt00 - Tereza Pavelkova
+*/
+
 #ifndef IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_LEXER_H
 #define IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_LEXER_H
 #include <stdint.h>
