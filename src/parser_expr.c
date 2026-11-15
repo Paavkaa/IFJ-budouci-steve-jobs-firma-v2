@@ -210,6 +210,91 @@ static void free_token(const token_t* token)
     }
 }
 
+/* Pravidlo 1: terminal i je v tabulce jeden symbol, v AST ale ctyri rozdilne
+   listy, o ktery jde rozhodne typ tokenu. Pravdivostni literaly sem patri az
+   s BOOLTHEN, dnes je map posila na SYM_DOLLAR. NULL znamena chybu alokace. */
+static Node* leaf_from(const token_t* token)
+{
+    NodeKind kind;
+
+    switch (token->type)
+    {
+    case TOKEN_ID: kind = N_IDENT; break;
+    case TOKEN_INT_LIT: kind = N_INT_LIT; break;
+    case TOKEN_DOUBLE_LIT: kind = N_DOUBLE_LIT; break;
+    case TOKEN_STRING_LIT: kind = N_STRING_LIT; break;
+    default:
+        assert(false);
+        return NULL;
+    }
+
+    char* text = NULL;
+    if (kind == N_IDENT || kind == N_STRING_LIT)
+    {
+        text = ast_strdup(token->attr.str);
+        if (text == NULL)
+        {
+            return NULL;
+        }
+    }
+
+    Node* node = ast_new(kind, token->line, token->col);
+    if (node == NULL)
+    {
+        return NULL;
+    }
+
+    switch (kind)
+    {
+    case N_IDENT: node->ident.name = text; break;
+    case N_STRING_LIT: node->string_lit.value = text; break;
+    case N_INT_LIT: node->int_lit.value = token->attr.int_val; break;
+    case N_DOUBLE_LIT: node->double_lit.value = token->attr.dbl_val; break;
+    default:
+        assert(false);
+        break;
+    }
+
+    return node;
+}
+
+/* Pravidla 3 az 12: deset binarnich operatoru ma jeden tvar. Operator se bere
+   z tokenu prostredniho terminalu. */
+static Node* bin_from(const item_t* handle)
+{
+    const token_t* op = &handle[1].token;
+
+    Node* node = ast_new(N_BIN_OP, op->line, op->col);
+    if (node == NULL)
+    {
+        return NULL;
+    }
+
+    node->bin_op.op = op->type;
+    node->bin_op.lhs = handle[0].node;
+    node->bin_op.rhs = handle[2].node;
+
+    return node;
+}
+
+/* Pravidlo 13: unarni minus. Pozici uzlu dava operator, aby pripadna chyba
+   ukazala na minus a ne doprostred operandu. */
+static Node* unary_from(const item_t* handle)
+{
+    const token_t* op = &handle[0].token;
+
+    Node* node = ast_new(N_UNARY_OP, op->line, op->col);
+    if (node == NULL)
+    {
+        return NULL;
+    }
+
+    node->unary_op.op = op->type;
+    node->unary_op.operand = handle[1].node;
+
+    return node;
+}
+
 static bool reduce(stack_t* stack)
 {
     const size_t mark = find_mark(stack);
@@ -222,11 +307,42 @@ static bool reduce(stack_t* stack)
         return false;
     }
 
-    (void)rule->number; /* TODO krok 6: #38 podle nej postavi uzel AST */
+    const item_t* handle = &stack->items[mark + 1];
+    Node* built = NULL;
+
+    switch (rule->number)
+    {
+    case 1: /* E -> i */
+        built = leaf_from(&handle[0].token);
+        break;
+
+    case 2: /* E -> ( E ): zavorky v AST stopu nenechavaji, nesou ji uz tvarem */
+        built = handle[1].node;
+        break;
+
+    case 3: case 4: case 5: case 6: case 7: /* E -> E <op> E */
+    case 8: case 9: case 10: case 11: case 12:
+        built = bin_from(handle);
+        break;
+
+    case 13: /* E -> -u E */
+        built = unary_from(handle);
+        break;
+
+    default:
+        assert(false);
+        break;
+    }
+
+    if (built == NULL)
+    {
+        error_code = 99;
+        return false;
+    }
 
     for (size_t i = mark + 1; i < stack->len; i++)
     {
-        /* #38 si z tokenu vezme typ a pozici driv, nez to tady uvolnime */
+        /* Co z tokenu mel uzel vzit, uz vzal vcetne kopie retezce */
         if (stack->items[i].kind == IT_TERM)
         {
             free_token(&stack->items[i].token);
@@ -234,7 +350,7 @@ static bool reduce(stack_t* stack)
     }
 
     stack->len = mark;
-    if (!push(stack, (item_t){.kind = IT_NONTERM}))
+    if (!push(stack, (item_t){.kind = IT_NONTERM, .node = built}))
     {
         error_code = 99;
         return false;
@@ -330,5 +446,15 @@ Node* parse_expr(void)
     while (!(map(current.type, expect_operand) == SYM_DOLLAR
         && highest_terminal(&stack).sym == SYM_DOLLAR));
 
+    /* Pojistka z R3 (docs/precedencni_tabulka.md): na zasobniku ma stat
+       zarazka a presne jedno E, jinak nemame z ceho vzit koren vyrazu. */
+
+    if (stack.len != 2 || top(&stack).kind != IT_NONTERM)
+    {
+        error_code = 2;
+        return parse_expr_cleanup(&stack, NULL);
+    }
+
+    result = top(&stack).node;
     return parse_expr_cleanup(&stack, result);
 }
