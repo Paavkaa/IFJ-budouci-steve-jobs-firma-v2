@@ -1,3 +1,9 @@
+/*
+Implementace prekladace imperativniho jazyka IFJ26
+Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
+Autori: xtmejvo00 - Vojtech Tmej, xpavelt00 - Tereza Pavelkova
+*/
+
 #include "lexer.h"
 
 #include <assert.h>
@@ -884,4 +890,24 @@ lexer_skip_t lexer_skip_line_end(lexer_t* lexer)
     {
         return LEXER_SKIP_SPACE;
     }
+}
+
+lexer_status_t lexer_status(void)
+{
+    lexer_status_t status = {.code = 0, .line = l.line, .col = l.col};
+
+    switch (l.error)
+    {
+    case LEXER_NO_ERROR:
+        break;
+    case LEXER_LEX_ERROR:
+        status.code = 1;
+        break;
+    case LEXER_READ_ERROR:
+    case LEXER_ALLOC_ERROR:
+        status.code = 99;
+        break;
+    }
+
+    return status;
 }
