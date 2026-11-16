@@ -59,8 +59,9 @@ always have the same type: where IFJ26 widens Int to Double, semantic
 analysis inserts an N_CAST node, which becomes INT2FLOATS. The generator
 never infers a type itself (#57): an arithmetic operator picks its
 instruction by the type semantic analysis stored in its node (Node.type),
-e.g. DIVS for Double and IDIVS for Int, and a node still TY_UNKNOWN is an
-internal error.
+e.g. DIVS for Double and IDIV for Int, and a node still TY_UNKNOWN is an
+internal error. Int division needs a correction after IDIV (#58), see
+gen_int_div.
 
 Control flow (#55): every if gets a number n unique in the whole program
 (labels share one namespace, Spec 7.4.8, p.24) and the labels %if<n>_else
@@ -595,6 +596,38 @@ static bool is_numeric(Type type)
     return type == TY_INT || type == TY_DOUBLE;
 }
 
+/* Divides the two int values on the data stack rounding toward zero as IFJ26
+ * does (Spec 3, p.8), while IDIV rounds toward minus infinity (Spec 7.4.3,
+ * p.22). The two differ only when the division is not exact and the operands
+ * have different signs; the floor quotient is then one less, so 1 is added.
+ * The operands are parked in GF@%lhs/GF@%rhs and the quotient in GF@%tmp as
+ * in gen_non_strict, nothing in between can call a function. Division by
+ * zero stays the interpreter's error 57 (Spec 6, p.18). */
+static void gen_int_div(Gen* g)
+{
+    unsigned n = ++g->label_count;
+    emit(g, "POPS GF@%%rhs");
+    emit(g, "POPS GF@%%lhs");
+    emit(g, "IDIV GF@%%tmp GF@%%lhs GF@%%rhs");
+    /* exact: quotient * rhs == lhs */
+    emit(g, "PUSHS GF@%%tmp");
+    emit(g, "PUSHS GF@%%rhs");
+    emit(g, "MULS");
+    emit(g, "PUSHS GF@%%lhs");
+    emit(g, "JUMPIFEQS %%idiv%u_end", n);
+    /* same signs: (lhs < 0) == (rhs < 0) */
+    emit(g, "PUSHS GF@%%lhs");
+    emit(g, "PUSHS int@0");
+    emit(g, "LTS");
+    emit(g, "PUSHS GF@%%rhs");
+    emit(g, "PUSHS int@0");
+    emit(g, "LTS");
+    emit(g, "JUMPIFEQS %%idiv%u_end", n);
+    emit(g, "ADD GF@%%tmp GF@%%tmp int@1");
+    emit(g, "LABEL %%idiv%u_end", n);
+    emit(g, "PUSHS GF@%%tmp");
+}
+
 /* Applies an arithmetic operator to the two values on the data stack. The
  * instruction follows the type semantic analysis stored in the node, the
  * operands already have that type (see the top of the file). DIV exists only
@@ -619,7 +652,14 @@ static bool gen_arithmetic(Gen* g, const Node* expr)
         emit(g, "MULS");
         return true;
     default:
-        emit(g, "%s", type == TY_DOUBLE ? "DIVS" : "IDIVS");
+        if (type == TY_DOUBLE)
+        {
+            emit(g, "DIVS");
+        }
+        else
+        {
+            gen_int_div(g);
+        }
         return true;
     }
 }
