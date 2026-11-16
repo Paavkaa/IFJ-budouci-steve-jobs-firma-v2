@@ -96,8 +96,8 @@ safe even inside a loop because every call creates a new TF. The result
 ends in TF@%r and is pushed only when the caller uses it. TF stays free
 until the next call creates its own, so nothing can overwrite it meanwhile.
 A built-in that needs labels takes a number from the same counter as if and
-while. print (#61) takes Any and chooses its code by the type semantic
-analysis resolved for the argument.
+while. print (#61) and toStr (#63) take Any and choose their code by the
+type semantic analysis resolved for the argument.
 */
 
 #include "codegen.h"
@@ -490,6 +490,46 @@ static void builtin_print(Gen* g, Type arg)
     emit(g, "MOVE TF@%%r nil@nil");
 }
 
+/* toStr(value) (Spec 4, p.9): the text print would write, except that a
+ * Double goes through FLOAT2STR (%.2f for a nonzero fraction) instead of the
+ * %a of WRITE. Boolean has no conversion instruction, so "true" or "false"
+ * is chosen by a jump (Spec 5.2, p.10); () of Unit is "()". */
+static void builtin_to_str(Gen* g, Type arg)
+{
+    switch (arg)
+    {
+    case TY_INT:
+        emit(g, "INT2STR TF@%%r TF@%%p1");
+        break;
+    case TY_DOUBLE:
+        emit(g, "FLOAT2STR TF@%%r TF@%%p1");
+        break;
+    case TY_BOOL:
+    {
+        unsigned n = ++g->label_count;
+        emit(g, "MOVE TF@%%r string@false");
+        emit(g, "JUMPIFEQ %%tostr%u_end TF@%%p1 bool@false", n);
+        emit(g, "MOVE TF@%%r string@true");
+        emit(g, "LABEL %%tostr%u_end", n);
+        break;
+    }
+    case TY_UNIT:
+        emit(g, "MOVE TF@%%r string@()");
+        break;
+    default:
+        /* TY_STRING is already its own representation */
+        emit(g, "MOVE TF@%%r TF@%%p1");
+        break;
+    }
+}
+
+/* toInt(value) (Spec 4, p.9): FLOAT2INT cuts off the fraction exactly as
+ * required. */
+static void builtin_to_int(Gen* g)
+{
+    emit(g, "FLOAT2INT TF@%%r TF@%%p1");
+}
+
 /* A built-in function: its code computes TF@%r from TF@%p1..TF@%p<params>.
  * A built-in taking Any has a typed_body instead of body, which gets the
  * type semantic analysis resolved for its single argument. */
@@ -510,6 +550,8 @@ static const Builtin builtins[] = {
     {"subStr", 3, builtin_sub_str, NULL},
     {"ord", 2, builtin_ord, NULL},
     {"chr", 1, builtin_chr, NULL},
+    {"toStr", 1, NULL, builtin_to_str},
+    {"toInt", 1, builtin_to_int, NULL},
 };
 
 /* Returns the first argument of a call across all its argument lists, NULL
