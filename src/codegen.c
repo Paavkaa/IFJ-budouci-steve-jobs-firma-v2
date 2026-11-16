@@ -57,6 +57,19 @@ operands of a binary operator are evaluated left to right (Spec 3, p.8) and
 the stack form of the instruction combines them. Operands of one operator
 always have the same type: where IFJ26 widens Int to Double, semantic
 analysis inserts an N_CAST node, which becomes INT2FLOATS.
+
+Control flow (#55): every if gets a number n unique in the whole program
+(labels share one namespace, Spec 7.4.8, p.24) and the labels %if<n>_else
+and %if<n>_end. The condition is evaluated once, a false result jumps past
+the then-branch:
+    <condition>
+    PUSHS bool@false
+    JUMPIFEQS %if<n>_else      (%if<n>_end without else)
+    <then>
+    JUMP %if<n>_end
+    LABEL %if<n>_else
+    <else>
+    LABEL %if<n>_end
 */
 
 #include "codegen.h"
@@ -86,6 +99,8 @@ typedef struct
     unsigned var_count;
     /* The current function returns Unit, so its results are discarded */
     bool returns_unit;
+    /* Control structures generated so far, numbers their labels */
+    unsigned label_count;
 } Gen;
 
 /* Writes one formatted instruction line. Write errors are checked once at the
@@ -173,6 +188,27 @@ static void put_string(Gen* g, const char* value)
         {
             fputc(*c, g->out);
         }
+    }
+}
+
+/* True for a statement node; any other node in statement position is an
+ * expression whose value is the statement's value. */
+static bool is_statement(const Node* node)
+{
+    switch (node->kind)
+    {
+    case N_VAR_DEF:
+    case N_ASSIGN:
+    case N_CALL_STMT:
+    case N_EXPR_STMT:
+    case N_RETURN_STMT:
+    case N_IF_STMT:
+    case N_WHILE_STMT:
+    case N_FOR_STMT:
+    case N_BLOCK:
+        return true;
+    default:
+        return false;
     }
 }
 
@@ -516,6 +552,45 @@ static bool gen_return(Gen* g, const Node* stmt)
 }
 
 static bool gen_stmt(Gen* g, const Node* stmt);
+static bool gen_block(Gen* g, const Node* block);
+
+/* Generates the body of a branch: an indented block, or a single statement
+ * or expression (one-line bodies of CONTROL). False on failure. */
+static bool gen_branch(Gen* g, const Node* body)
+{
+    return body->kind == N_BLOCK ? gen_block(g, body) : gen_stmt(g, body);
+}
+
+/* Generates an if statement, layout at the top of the file. The else branch
+ * is optional (BOOLTHEN). Each branch is a scope of its own (Spec 2.4,
+ * p.7). False on failure. */
+static bool gen_if(Gen* g, const Node* stmt)
+{
+    unsigned n = ++g->label_count;
+    const Node* else_body = stmt->if_stmt.else_body;
+
+    if (!gen_expr(g, stmt->if_stmt.cond))
+    {
+        return false;
+    }
+    emit(g, "PUSHS bool@false");
+    emit(g, "JUMPIFEQS %%if%u_%s", n, else_body != NULL ? "else" : "end");
+    if (!gen_branch(g, stmt->if_stmt.then_body))
+    {
+        return false;
+    }
+    if (else_body != NULL)
+    {
+        emit(g, "JUMP %%if%u_end", n);
+        emit(g, "LABEL %%if%u_else", n);
+        if (!gen_branch(g, else_body))
+        {
+            return false;
+        }
+    }
+    emit(g, "LABEL %%if%u_end", n);
+    return true;
+}
 
 /* Generates the statements of a block in a scope of their own. False on
  * failure. */
@@ -558,10 +633,13 @@ static bool gen_stmt(Gen* g, const Node* stmt)
                         &stmt->call_stmt.arg_lists, false);
     case N_RETURN_STMT:
         return gen_return(g, stmt);
+    case N_IF_STMT:
+        return gen_if(g, stmt);
     case N_BLOCK:
         return gen_block(g, stmt);
     default:
-        return unsupported(stmt);
+        /* Any other node is an expression standing as a statement */
+        return gen_discard(g, stmt);
     }
 }
 
@@ -587,6 +665,14 @@ static void declare_locals(Gen* g, const Node* stmt)
         fputc('\n', g->out);
         break;
     }
+    case N_IF_STMT:
+        /* Same order as gen_if: then, else */
+        declare_locals(g, stmt->if_stmt.then_body);
+        if (stmt->if_stmt.else_body != NULL)
+        {
+            declare_locals(g, stmt->if_stmt.else_body);
+        }
+        break;
     default:
         break;
     }
@@ -624,9 +710,13 @@ static bool gen_body(Gen* g, const Node* body)
             ok = gen_call(g, stmt, stmt->call_stmt.name,
                           &stmt->call_stmt.arg_lists, !g->returns_unit);
         }
-        else
+        else if (is_statement(stmt))
         {
             ok = gen_stmt(g, stmt);
+        }
+        else
+        {
+            ok = gen_result(g, stmt);
         }
         if (!ok)
         {
