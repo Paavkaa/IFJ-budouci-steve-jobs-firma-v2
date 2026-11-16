@@ -405,6 +405,51 @@ static void builtin_read_double(Gen* g)
     gen_read(g, "float", "float@0x0p+0");
 }
 
+static void builtin_str_length(Gen* g)
+{
+    emit(g, "STRLEN TF@%%r TF@%%p1");
+}
+
+/* Range check of a built-in: evaluates "<op> a b" into TF@%bad and jumps to
+ * <prefix><n>_err when the result equals expected. */
+static void jump_if(Gen* g, const char* prefix, unsigned n, const char* op,
+                    const char* a, const char* b, bool expected)
+{
+    emit(g, "%s TF@%%bad %s %s", op, a, b);
+    emit(g, "JUMPIFEQ %s%u_err TF@%%bad bool@%s", prefix, n,
+         expected ? "true" : "false");
+}
+
+/* subStr(value, start, end) (Spec 4, p.9). Each of the five range errors
+ * ends the program with code 40 (Spec 6, p.18); otherwise the characters
+ * start..end-1 are appended one by one, there is no substring instruction.
+ * start == end gives the empty string. The parameter TF@%p2 is the loop
+ * index, nobody reads it afterwards. */
+static void builtin_sub_str(Gen* g)
+{
+    unsigned n = ++g->label_count;
+    emit(g, "DEFVAR TF@%%len");
+    emit(g, "STRLEN TF@%%len TF@%%p1");
+    emit(g, "DEFVAR TF@%%bad");
+    jump_if(g, "%substr", n, "LT", "TF@%p2", "int@0", true);
+    jump_if(g, "%substr", n, "LT", "TF@%p3", "int@0", true);
+    jump_if(g, "%substr", n, "GT", "TF@%p2", "TF@%p3", true);
+    jump_if(g, "%substr", n, "LT", "TF@%p2", "TF@%len", false);
+    jump_if(g, "%substr", n, "GT", "TF@%p3", "TF@%len", true);
+
+    emit(g, "MOVE TF@%%r string@");
+    emit(g, "DEFVAR TF@%%c");
+    emit(g, "LABEL %%substr%u_loop", n);
+    emit(g, "JUMPIFEQ %%substr%u_end TF@%%p2 TF@%%p3", n);
+    emit(g, "GETCHAR TF@%%c TF@%%p1 TF@%%p2");
+    emit(g, "CONCAT TF@%%r TF@%%r TF@%%c");
+    emit(g, "ADD TF@%%p2 TF@%%p2 int@1");
+    emit(g, "JUMP %%substr%u_loop", n);
+    emit(g, "LABEL %%substr%u_err", n);
+    emit(g, "EXIT int@40");
+    emit(g, "LABEL %%substr%u_end", n);
+}
+
 /* A built-in function: its code computes TF@%r from TF@%p1..TF@%p<params> */
 typedef struct
 {
@@ -417,6 +462,8 @@ static const Builtin builtins[] = {
     {"readLine", 0, builtin_read_line},
     {"readInt", 0, builtin_read_int},
     {"readDouble", 0, builtin_read_double},
+    {"strLength", 1, builtin_str_length},
+    {"subStr", 3, builtin_sub_str},
 };
 
 /* Generates a call of a built-in function inline, see the top of the file.
