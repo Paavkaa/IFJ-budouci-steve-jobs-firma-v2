@@ -96,7 +96,8 @@ safe even inside a loop because every call creates a new TF. The result
 ends in TF@%r and is pushed only when the caller uses it. TF stays free
 until the next call creates its own, so nothing can overwrite it meanwhile.
 A built-in that needs labels takes a number from the same counter as if and
-while.
+while. print (#61) takes Any and chooses its code by the type semantic
+analysis resolved for the argument.
 */
 
 #include "codegen.h"
@@ -479,27 +480,56 @@ static void builtin_chr(Gen* g)
     emit(g, "INT2CHAR TF@%%r TF@%%p1");
 }
 
-/* A built-in function: its code computes TF@%r from TF@%p1..TF@%p<params> */
+/* print(value) (Spec 4, p.8): WRITE prints Int, Double (as %a, unlike
+ * toStr), String and Boolean the way IFJ26 wants, and the value () of Unit,
+ * nil in the target code, is printed as "()". The argument has been
+ * evaluated anyway, so its side effects happen. print itself returns (). */
+static void builtin_print(Gen* g, Type arg)
+{
+    emit(g, "WRITE %s", arg == TY_UNIT ? "string@()" : "TF@%p1");
+    emit(g, "MOVE TF@%%r nil@nil");
+}
+
+/* A built-in function: its code computes TF@%r from TF@%p1..TF@%p<params>.
+ * A built-in taking Any has a typed_body instead of body, which gets the
+ * type semantic analysis resolved for its single argument. */
 typedef struct
 {
     const char* name;
     unsigned params;
     void (*body)(Gen* g);
+    void (*typed_body)(Gen* g, Type arg);
 } Builtin;
 
 static const Builtin builtins[] = {
-    {"readLine", 0, builtin_read_line},
-    {"readInt", 0, builtin_read_int},
-    {"readDouble", 0, builtin_read_double},
-    {"strLength", 1, builtin_str_length},
-    {"subStr", 3, builtin_sub_str},
-    {"ord", 2, builtin_ord},
-    {"chr", 1, builtin_chr},
+    {"print", 1, NULL, builtin_print},
+    {"readLine", 0, builtin_read_line, NULL},
+    {"readInt", 0, builtin_read_int, NULL},
+    {"readDouble", 0, builtin_read_double, NULL},
+    {"strLength", 1, builtin_str_length, NULL},
+    {"subStr", 3, builtin_sub_str, NULL},
+    {"ord", 2, builtin_ord, NULL},
+    {"chr", 1, builtin_chr, NULL},
 };
+
+/* Returns the first argument of a call across all its argument lists, NULL
+ * for a call without arguments. */
+static const Node* first_arg(const List* arg_lists)
+{
+    for (const Node* list = arg_lists->head; list != NULL; list = list->next)
+    {
+        if (list->arg_list.args.head != NULL)
+        {
+            return list->arg_list.args.head;
+        }
+    }
+    return NULL;
+}
 
 /* Generates a call of a built-in function inline, see the top of the file.
  * With want_value the result is left on the data stack. False for an unknown
- * name or a wrong argument count (semantic analysis rejects both). */
+ * name or a wrong argument count (semantic analysis rejects both), or an
+ * argument of a typed built-in without a resolved type. */
 static bool gen_builtin(Gen* g, const Node* call, const char* name,
                         const List* arg_lists, bool want_value)
 {
@@ -522,12 +552,24 @@ static bool gen_builtin(Gen* g, const Node* call, const char* name,
                 name, call->pos.line, call->pos.col);
         return false;
     }
+    const Node* arg = builtin->typed_body != NULL ? first_arg(arg_lists) : NULL;
+    if (arg != NULL && arg->type == TY_UNKNOWN)
+    {
+        return unsupported(arg);
+    }
     if (!gen_args(g, arg_lists, count))
     {
         return false;
     }
     emit(g, "DEFVAR TF@%%r");
-    builtin->body(g);
+    if (builtin->typed_body != NULL)
+    {
+        builtin->typed_body(g, arg->type);
+    }
+    else
+    {
+        builtin->body(g);
+    }
     if (want_value)
     {
         emit(g, "PUSHS TF@%%r");
