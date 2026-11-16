@@ -82,6 +82,16 @@ runs only evaluates the condition once:
     JUMP %while<n>_cond
     LABEL %while<n>_end
 The body declares nothing itself: its locals were declared after PUSHFRAME.
+
+Built-in functions (#62) are generated inline at the call site, there is no
+function to CALL. The arguments go to a fresh TF exactly as for a user
+function (TF@%p<n>), and the code of the built-in uses that TF as its
+scratch frame: it declares what it needs there, DEFVAR included, which is
+safe even inside a loop because every call creates a new TF. The result
+ends in TF@%r and is pushed only when the caller uses it. TF stays free
+until the next call creates its own, so nothing can overwrite it meanwhile.
+A built-in that needs labels takes a number from the same counter as if and
+while.
 */
 
 #include "codegen.h"
@@ -368,16 +378,96 @@ static bool gen_args(Gen* g, const List* arg_lists, unsigned count)
     return true;
 }
 
+/* Reads one value of type into TF@%r. READ marks input it cannot use with
+ * nil (that is how readIntMaybe tells it apart), the built-in returns
+ * fallback instead (Spec 4, p.8). */
+static void gen_read(Gen* g, const char* type, const char* fallback)
+{
+    unsigned n = ++g->label_count;
+    emit(g, "READ TF@%%r %s", type);
+    emit(g, "JUMPIFNEQ %%read%u_end TF@%%r nil@nil", n);
+    emit(g, "MOVE TF@%%r %s", fallback);
+    emit(g, "LABEL %%read%u_end", n);
+}
+
+static void builtin_read_line(Gen* g)
+{
+    gen_read(g, "string", "string@");
+}
+
+static void builtin_read_int(Gen* g)
+{
+    gen_read(g, "int", "int@0");
+}
+
+static void builtin_read_double(Gen* g)
+{
+    gen_read(g, "float", "float@0x0p+0");
+}
+
+/* A built-in function: its code computes TF@%r from TF@%p1..TF@%p<params> */
+typedef struct
+{
+    const char* name;
+    unsigned params;
+    void (*body)(Gen* g);
+} Builtin;
+
+static const Builtin builtins[] = {
+    {"readLine", 0, builtin_read_line},
+    {"readInt", 0, builtin_read_int},
+    {"readDouble", 0, builtin_read_double},
+};
+
+/* Generates a call of a built-in function inline, see the top of the file.
+ * With want_value the result is left on the data stack. False for an unknown
+ * name or a wrong argument count (semantic analysis rejects both). */
+static bool gen_builtin(Gen* g, const Node* call, const char* name,
+                        const List* arg_lists, bool want_value)
+{
+    const Builtin* builtin = NULL;
+    for (size_t i = 0; i < sizeof builtins / sizeof builtins[0]; i++)
+    {
+        if (strcmp(builtins[i].name, name) == 0)
+        {
+            builtin = &builtins[i];
+        }
+    }
+    if (builtin == NULL)
+    {
+        return unsupported(call);
+    }
+    unsigned count = count_nested(arg_lists, false);
+    if (count != builtin->params)
+    {
+        fprintf(stderr, "codegen: wrong argument count for '%s' at %d:%d\n",
+                name, call->pos.line, call->pos.col);
+        return false;
+    }
+    if (!gen_args(g, arg_lists, count))
+    {
+        return false;
+    }
+    emit(g, "DEFVAR TF@%%r");
+    builtin->body(g);
+    if (want_value)
+    {
+        emit(g, "PUSHS TF@%%r");
+    }
+    return true;
+}
+
 /* Generates a call of a user function. With want_value the call leaves its
  * value on the data stack (nil@nil for a Unit function), otherwise it leaves
- * nothing. False on failure. */
+ * nothing. A name that is not a user function is a built-in one. False on
+ * failure. */
 static bool gen_call(Gen* g, const Node* call, const char* name,
                      const List* arg_lists, bool want_value)
 {
     const Node* callee = find_function(g, name);
     if (callee == NULL)
     {
-        return unsupported(call);
+        return gen_builtin(g, call, name, arg_lists, want_value);
     }
     unsigned count = count_nested(arg_lists, false);
     if (count != count_nested(&callee->func_def.param_lists, true))
