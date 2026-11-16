@@ -150,11 +150,4 @@ TEST_F(RelationalTest, FailingOperandIsAnInternalError) {
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
-TEST_F(RelationalTest, ArithmeticIsNotSupportedYet) {
-    // Arithmetic comes with #57.
-    Output out = Generate(
-        Program({Main("run", Block({Var("r", Bin(TOKEN_PLUS, Int(1), Int(2)))}))}));
-    EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
-}
-
 } // namespace

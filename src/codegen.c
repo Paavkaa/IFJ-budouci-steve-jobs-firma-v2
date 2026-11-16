@@ -56,7 +56,11 @@ is written directly as an operand where an instruction accepts one. Both
 operands of a binary operator are evaluated left to right (Spec 3, p.8) and
 the stack form of the instruction combines them. Operands of one operator
 always have the same type: where IFJ26 widens Int to Double, semantic
-analysis inserts an N_CAST node, which becomes INT2FLOATS.
+analysis inserts an N_CAST node, which becomes INT2FLOATS. The generator
+never infers a type itself (#57): an arithmetic operator picks its
+instruction by the type semantic analysis stored in its node (Node.type),
+e.g. DIVS for Double and IDIVS for Int, and a node still TY_UNKNOWN is an
+internal error.
 
 Control flow (#55): every if gets a number n unique in the whole program
 (labels share one namespace, Spec 7.4.8, p.24) and the labels %if<n>_else
@@ -585,6 +589,59 @@ static void gen_non_strict(Gen* g, const char* strict)
     emit(g, "ORS");
 }
 
+/* True for the types IFJcode26 arithmetic works on */
+static bool is_numeric(Type type)
+{
+    return type == TY_INT || type == TY_DOUBLE;
+}
+
+/* Applies an arithmetic operator to the two values on the data stack. The
+ * instruction follows the type semantic analysis stored in the node, the
+ * operands already have that type (see the top of the file). DIV exists only
+ * for float and IDIV only for int (Spec 7.4.3, p.22). False for a type the
+ * operator does not take. */
+static bool gen_arithmetic(Gen* g, const Node* expr)
+{
+    Type type = expr->type;
+    if (!is_numeric(type))
+    {
+        return unsupported(expr);
+    }
+    switch (expr->bin_op.op)
+    {
+    case TOKEN_PLUS:
+        emit(g, "ADDS");
+        return true;
+    case TOKEN_MINUS:
+        emit(g, "SUBS");
+        return true;
+    case TOKEN_MUL:
+        emit(g, "MULS");
+        return true;
+    default:
+        emit(g, "%s", type == TY_DOUBLE ? "DIVS" : "IDIVS");
+        return true;
+    }
+}
+
+/* Generates unary minus as multiplication by -1: IFJcode26 has no negation,
+ * and unlike 0 - x it keeps the sign of -(0.0). False for another operator
+ * or a type that is not a number. */
+static bool gen_unary(Gen* g, const Node* expr)
+{
+    if (expr->unary_op.op != TOKEN_MINUS || !is_numeric(expr->type))
+    {
+        return unsupported(expr);
+    }
+    if (!gen_expr(g, expr->unary_op.operand))
+    {
+        return false;
+    }
+    emit(g, "PUSHS %s", expr->type == TY_INT ? "int@-1" : "float@-0x1p+0");
+    emit(g, "MULS");
+    return true;
+}
+
 /* Generates a binary operator: both operands onto the data stack, then the
  * operation leaves a single value in their place. Relational operators
  * produce bool and work on int, float, string and bool alike (Spec 7.4.3,
@@ -597,6 +654,11 @@ static bool gen_binary(Gen* g, const Node* expr)
     }
     switch (expr->bin_op.op)
     {
+    case TOKEN_PLUS:
+    case TOKEN_MINUS:
+    case TOKEN_MUL:
+    case TOKEN_DIV:
+        return gen_arithmetic(g, expr);
     case TOKEN_LT:
         emit(g, "LTS");
         return true;
@@ -638,6 +700,8 @@ static bool gen_expr(Gen* g, const Node* expr)
         return gen_call(g, expr, expr->call.name, &expr->call.arg_lists, true);
     case N_BIN_OP:
         return gen_binary(g, expr);
+    case N_UNARY_OP:
+        return gen_unary(g, expr);
     case N_CAST:
         /* The only implicit conversion of IFJ26 (Spec 1.3, p.4) */
         if (expr->cast.from != TY_INT || expr->cast.to != TY_DOUBLE)
