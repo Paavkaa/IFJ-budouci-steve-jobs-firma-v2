@@ -61,7 +61,7 @@ never infers a type itself (#57): an arithmetic operator picks its
 instruction by the type semantic analysis stored in its node (Node.type),
 e.g. DIVS for Double and IDIV for Int, and a node still TY_UNKNOWN is an
 internal error. Int division needs a correction after IDIV (#58), see
-gen_int_div.
+gen_int_div, and + on String is CONCAT (#60).
 
 Control flow (#55): every if gets a number n unique in the whole program
 (labels share one namespace, Spec 7.4.8, p.24) and the labels %if<n>_else
@@ -664,6 +664,17 @@ static bool gen_arithmetic(Gen* g, const Node* expr)
     }
 }
 
+/* Concatenates the two strings on the data stack. CONCAT has no stack form
+ * (Spec 7.4.5, p.23), so the operands go through GF@%lhs/GF@%rhs as in
+ * gen_non_strict and the result back onto the stack. */
+static void gen_concat(Gen* g)
+{
+    emit(g, "POPS GF@%%rhs");
+    emit(g, "POPS GF@%%lhs");
+    emit(g, "CONCAT GF@%%tmp GF@%%lhs GF@%%rhs");
+    emit(g, "PUSHS GF@%%tmp");
+}
+
 /* Generates unary minus as multiplication by -1: IFJcode26 has no negation,
  * and unlike 0 - x it keeps the sign of -(0.0). False for another operator
  * or a type that is not a number. */
@@ -695,6 +706,14 @@ static bool gen_binary(Gen* g, const Node* expr)
     switch (expr->bin_op.op)
     {
     case TOKEN_PLUS:
+        if (expr->type == TY_STRING)
+        {
+            /* Both operands are strings, semantic analysis rejects a mix
+             * (error 6) */
+            gen_concat(g);
+            return true;
+        }
+        return gen_arithmetic(g, expr);
     case TOKEN_MINUS:
     case TOKEN_MUL:
     case TOKEN_DIV:
