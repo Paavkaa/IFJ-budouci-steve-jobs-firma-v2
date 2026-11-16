@@ -83,9 +83,9 @@ runs only evaluates the condition once:
     LABEL %while<n>_end
 The body declares nothing itself: its locals were declared after PUSHFRAME.
 
-Built-in functions (#62) are generated inline at the call site, there is no
-function to CALL. The arguments go to a fresh TF exactly as for a user
-function (TF@%p<n>), and the code of the built-in uses that TF as its
+Built-in functions (#62, #64, #65) are generated inline at the call site,
+there is no function to CALL. The arguments go to a fresh TF exactly as for
+a user function (TF@%p<n>), and the code of the built-in uses that TF as its
 scratch frame: it declares what it needs there, DEFVAR included, which is
 safe even inside a loop because every call creates a new TF. The result
 ends in TF@%r and is pushed only when the caller uses it. TF stays free
@@ -450,6 +450,30 @@ static void builtin_sub_str(Gen* g)
     emit(g, "LABEL %%substr%u_end", n);
 }
 
+/* ord(value, index) (Spec 4, p.9): -1 for an index outside the string, which
+ * covers the empty string too. The bounds are checked before STRI2INT, which
+ * would end the program with error 58; a bad index jumps over it and the
+ * preset -1 stays. */
+static void builtin_ord(Gen* g)
+{
+    unsigned n = ++g->label_count;
+    emit(g, "MOVE TF@%%r int@-1");
+    emit(g, "DEFVAR TF@%%len");
+    emit(g, "STRLEN TF@%%len TF@%%p1");
+    emit(g, "DEFVAR TF@%%bad");
+    jump_if(g, "%ord", n, "LT", "TF@%p2", "int@0", true);
+    jump_if(g, "%ord", n, "LT", "TF@%p2", "TF@%len", false);
+    emit(g, "STRI2INT TF@%%r TF@%%p1 TF@%%p2");
+    emit(g, "LABEL %%ord%u_err", n);
+}
+
+/* chr(code) (Spec 4, p.9): a code outside 0..127 is a runtime error, and the
+ * error 58 of INT2CHAR is exactly that. */
+static void builtin_chr(Gen* g)
+{
+    emit(g, "INT2CHAR TF@%%r TF@%%p1");
+}
+
 /* A built-in function: its code computes TF@%r from TF@%p1..TF@%p<params> */
 typedef struct
 {
@@ -464,6 +488,8 @@ static const Builtin builtins[] = {
     {"readDouble", 0, builtin_read_double},
     {"strLength", 1, builtin_str_length},
     {"subStr", 3, builtin_sub_str},
+    {"ord", 2, builtin_ord},
+    {"chr", 1, builtin_chr},
 };
 
 /* Generates a call of a built-in function inline, see the top of the file.
