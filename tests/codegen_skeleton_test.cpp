@@ -92,10 +92,4 @@ TEST_F(SkeletonTest, UnsupportedStatementIsAnInternalError) {
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
-TEST_F(SkeletonTest, SingleLineBodyIsNotSupportedYet) {
-    Node *lit = New(N_INT_LIT);
-    Output out = Generate(Program({Func("f", TY_INT, lit), Main("run", Block({}))}));
-    EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
-}
-
 } // namespace
