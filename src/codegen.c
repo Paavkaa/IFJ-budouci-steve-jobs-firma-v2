@@ -10,6 +10,8 @@ Code generator: walks the AST and writes IFJcode26 (Spec 7, p.18).
 Layout of the generated program:
     .IFJcode26
     DEFVAR GF@%tmp     scratch for discarded values
+    DEFVAR GF@%lhs     operands parked while an operator needs them twice
+    DEFVAR GF@%rhs
     CREATEFRAME
     CALL $<main>       the @main function, whatever its name
     EXIT int@0         functions below are entered only through CALL
@@ -50,7 +52,11 @@ Calling convention (#54):
     analysis has to fill it in for a function without an annotation.
 
 Expressions are evaluated onto the data stack; a term (literal or variable)
-is written directly as an operand where an instruction accepts one.
+is written directly as an operand where an instruction accepts one. Both
+operands of a binary operator are evaluated left to right (Spec 3, p.8) and
+the stack form of the instruction combines them. Operands of one operator
+always have the same type: where IFJ26 widens Int to Double, semantic
+analysis inserts an N_CAST node, which becomes INT2FLOATS.
 */
 
 #include "codegen.h"
@@ -350,6 +356,60 @@ static bool gen_call(Gen* g, const Node* call, const char* name,
     return true;
 }
 
+/* Applies a non-strict comparison to the two values on the data stack as
+ * (strict || equal): LE/GE do not exist (Spec 7.4.3, p.22) and NOT of the
+ * opposite comparison would turn true for NaN. The operands are parked in
+ * GF@%lhs/GF@%rhs to be pushed twice; nothing in between can call a
+ * function, so the globals cannot be overwritten. */
+static void gen_non_strict(Gen* g, const char* strict)
+{
+    emit(g, "POPS GF@%%rhs");
+    emit(g, "POPS GF@%%lhs");
+    emit(g, "PUSHS GF@%%lhs");
+    emit(g, "PUSHS GF@%%rhs");
+    emit(g, "%s", strict);
+    emit(g, "PUSHS GF@%%lhs");
+    emit(g, "PUSHS GF@%%rhs");
+    emit(g, "EQS");
+    emit(g, "ORS");
+}
+
+/* Generates a binary operator: both operands onto the data stack, then the
+ * operation leaves a single value in their place. Relational operators
+ * produce bool and work on int, float, string and bool alike (Spec 7.4.3,
+ * p.22), so they need no type. False on failure. */
+static bool gen_binary(Gen* g, const Node* expr)
+{
+    if (!gen_expr(g, expr->bin_op.lhs) || !gen_expr(g, expr->bin_op.rhs))
+    {
+        return false;
+    }
+    switch (expr->bin_op.op)
+    {
+    case TOKEN_LT:
+        emit(g, "LTS");
+        return true;
+    case TOKEN_GT:
+        emit(g, "GTS");
+        return true;
+    case TOKEN_EQ:
+        emit(g, "EQS");
+        return true;
+    case TOKEN_NEQ:
+        emit(g, "EQS");
+        emit(g, "NOTS");
+        return true;
+    case TOKEN_LEQ:
+        gen_non_strict(g, "LTS");
+        return true;
+    case TOKEN_GEQ:
+        gen_non_strict(g, "GTS");
+        return true;
+    default:
+        return unsupported(expr);
+    }
+}
+
 /* Generates an expression and leaves its value on the data stack. False on
  * failure. */
 static bool gen_expr(Gen* g, const Node* expr)
@@ -361,11 +421,27 @@ static bool gen_expr(Gen* g, const Node* expr)
         fputc('\n', g->out);
         return ok;
     }
-    if (expr->kind == N_CALL)
+    switch (expr->kind)
     {
+    case N_CALL:
         return gen_call(g, expr, expr->call.name, &expr->call.arg_lists, true);
+    case N_BIN_OP:
+        return gen_binary(g, expr);
+    case N_CAST:
+        /* The only implicit conversion of IFJ26 (Spec 1.3, p.4) */
+        if (expr->cast.from != TY_INT || expr->cast.to != TY_DOUBLE)
+        {
+            return unsupported(expr);
+        }
+        if (!gen_expr(g, expr->cast.operand))
+        {
+            return false;
+        }
+        emit(g, "INT2FLOATS");
+        return true;
+    default:
+        return unsupported(expr);
     }
-    return unsupported(expr);
 }
 
 /* Generates an expression whose value is not used: a term has no side
@@ -649,6 +725,8 @@ int codegen_generate(const Node* program, FILE* out)
 
     emit(&g, ".IFJcode26");
     emit(&g, "DEFVAR GF@%%tmp");
+    emit(&g, "DEFVAR GF@%%lhs");
+    emit(&g, "DEFVAR GF@%%rhs");
     emit(&g, "CREATEFRAME");
     emit(&g, "CALL $%s", main_func->func_def.name);
     emit(&g, "EXIT int@0");

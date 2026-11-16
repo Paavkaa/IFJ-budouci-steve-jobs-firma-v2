@@ -176,6 +176,28 @@ inline Node *CallStmt(const char *name,
     return call;
 }
 
+inline Node *Bin(token_type_t op, Node *lhs, Node *rhs) {
+    Node *bin = New(N_BIN_OP);
+    bin->bin_op.op = op;
+    bin->bin_op.lhs = lhs;
+    bin->bin_op.rhs = rhs;
+    return bin;
+}
+
+inline Node *Cast(Node *operand, Type from = TY_INT, Type to = TY_DOUBLE) {
+    Node *cast = New(N_CAST);
+    cast->cast.from = from;
+    cast->cast.to = to;
+    cast->cast.operand = operand;
+    return cast;
+}
+
+inline Node *ExprStmt(Node *expr) {
+    Node *stmt = New(N_EXPR_STMT);
+    stmt->expr_stmt.expr = expr;
+    return stmt;
+}
+
 inline Node *Main(const char *name, Node *body) {
     return Func(name, TY_UNIT, body, {{}}, true);
 }

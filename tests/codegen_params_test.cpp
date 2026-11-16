@@ -32,11 +32,6 @@ class ParamsTest : public CodegenTest {
         return ret;
     }
 
-    static Node *ExprStmt(Node *expr) {
-        Node *stmt = New(N_EXPR_STMT);
-        stmt->expr_stmt.expr = expr;
-        return stmt;
-    }
 };
 
 using Lines = std::vector<std::string>;
@@ -277,13 +272,13 @@ TEST_F(ParamsTest, UndefinedVariableAsArgumentIsAnInternalError) {
 TEST_F(ParamsTest, UnsupportedArgumentExpressionIsAnInternalError) {
     Output out = Generate(
         Program({Func("f", TY_UNIT, Block({}), {{Param("a", TY_INT)}}),
-                 Main("run", Block({CallStmt("f", {{New(N_BIN_OP)}})}))}));
+                 Main("run", Block({CallStmt("f", {{New(N_MEMBER)}})}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
 TEST_F(ParamsTest, UnsupportedDiscardedExpressionIsAnInternalError) {
     Output out =
-        Generate(Program({Main("run", Block({ExprStmt(New(N_BIN_OP))}))}));
+        Generate(Program({Main("run", Block({ExprStmt(New(N_MEMBER))}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
