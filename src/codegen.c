@@ -9,6 +9,7 @@ Code generator: walks the AST and writes IFJcode26 (Spec 7, p.18).
 
 Layout of the generated program:
     .IFJcode26
+    DEFVAR GF@%tmp     scratch for discarded values
     CREATEFRAME
     CALL $<main>       the @main function, whatever its name
     EXIT int@0         functions below are entered only through CALL
@@ -32,7 +33,24 @@ must never sit inside a loop. A local is named "<name>$<n>", n counting the
 variable definitions of the function in source order, so a shadowing
 definition in a nested block (Spec 2.2, p.5) gets its own variable.
 
-A term (literal or variable) is written directly as an instruction operand.
+Calling convention (#54):
+  - Arguments: the n-th parameter, counted across all parameter lists
+    (PARAMLISTS), travels in TF@%p<n>; the callee reads it as LF@%p<n> and
+    never copies it, parameters are immutable (Spec 2.3, p.6). When every
+    argument is a term the caller moves it straight into TF. Otherwise all
+    arguments are first evaluated left to right onto the data stack and only
+    then popped into a fresh TF, because evaluating an argument may itself
+    call a function (FUNEXP), which would replace a TF prepared too early.
+  - Return value: a function whose return type is not Unit leaves exactly
+    one value on the data stack. A Unit function leaves nothing (its result
+    is evaluated and discarded, Spec 2.3 rule 4); where a caller needs the
+    value () it pushes nil@nil itself. A caller that ignores a non-Unit
+    result pops it into GF@%tmp.
+  - func_def.ret_type is taken as the final return type, so semantic
+    analysis has to fill it in for a function without an annotation.
+
+Expressions are evaluated onto the data stack; a term (literal or variable)
+is written directly as an operand where an instruction accepts one.
 */
 
 #include "codegen.h"
@@ -42,11 +60,12 @@ A term (literal or variable) is written directly as an instruction operand.
 #include <stdlib.h>
 #include <string.h>
 
-/* A visible local variable: source name and its number within the function */
+/* A visible variable: a local "<name>$<id>" or the parameter "%p<id>" */
 typedef struct
 {
     const char* name;
     unsigned id;
+    bool is_param;
 } Binding;
 
 typedef struct
@@ -59,6 +78,8 @@ typedef struct
     size_t binding_cap;
     /* Variable definitions of the current function seen so far */
     unsigned var_count;
+    /* The current function returns Unit, so its results are discarded */
+    bool returns_unit;
 } Gen;
 
 /* Writes one formatted instruction line. Write errors are checked once at the
@@ -81,8 +102,9 @@ static bool unsupported(const Node* node)
     return false;
 }
 
-/* Makes name visible as local number id. False if allocation fails. */
-static bool bind(Gen* g, const char* name, unsigned id)
+/* Makes name visible as the variable described by b. False if allocation
+ * fails. */
+static bool bind(Gen* g, Binding b)
 {
     if (g->binding_count == g->binding_cap)
     {
@@ -96,14 +118,13 @@ static bool bind(Gen* g, const char* name, unsigned id)
         g->bindings = grown;
         g->binding_cap = cap;
     }
-    g->bindings[g->binding_count].name = name;
-    g->bindings[g->binding_count].id = id;
-    g->binding_count++;
+    g->bindings[g->binding_count++] = b;
     return true;
 }
 
 /* Returns the innermost visible variable called name, NULL (with a message)
- * if there is none - semantic analysis rejects that program (error 3). */
+ * if there is none - semantic analysis rejects that program (error 3). The
+ * pointer is valid only until the next bind. */
 static const Binding* resolve(const Gen* g, const char* name)
 {
     for (size_t i = g->binding_count; i > 0; i--)
@@ -117,10 +138,17 @@ static const Binding* resolve(const Gen* g, const char* name)
     return NULL;
 }
 
-/* Writes the operand of a local variable, e.g. "LF@count$2". */
-static void put_var(Gen* g, const char* name, unsigned id)
+/* Writes the operand of a variable, e.g. "LF@count$2" or "LF@%p1". */
+static void put_var(Gen* g, const Binding* b)
 {
-    fprintf(g->out, "LF@%s$%u", name, id);
+    if (b->is_param)
+    {
+        fprintf(g->out, "LF@%%p%u", b->id);
+    }
+    else
+    {
+        fprintf(g->out, "LF@%s$%u", b->name, b->id);
+    }
 }
 
 /* Writes a string constant. Characters 0-32, '#', '\' and everything
@@ -183,7 +211,7 @@ static bool put_term(Gen* g, const Node* term)
         {
             return false;
         }
-        put_var(g, b->name, b->id);
+        put_var(g, b);
         return true;
     }
     default:
@@ -206,26 +234,138 @@ static const Node* find_function(const Gen* g, const char* name)
     return NULL;
 }
 
-/* Generates a call of a user function: a fresh TF, then CALL. False on
- * failure. */
+/* Returns the number of nodes in every inner list of lists together:
+ * arguments of N_ARG_LISTs or parameters of N_PARAM_LISTs. */
+static unsigned count_nested(const List* lists, bool params)
+{
+    unsigned count = 0;
+    for (const Node* list = lists->head; list != NULL; list = list->next)
+    {
+        const Node* item =
+            params ? list->param_list.params.head : list->arg_list.args.head;
+        for (; item != NULL; item = item->next)
+        {
+            count++;
+        }
+    }
+    return count;
+}
+
+static bool gen_expr(Gen* g, const Node* expr);
+
+/* Fills a fresh TF with the arguments of a call, see the calling convention
+ * at the top of the file. False on failure. */
+static bool gen_args(Gen* g, const List* arg_lists, unsigned count)
+{
+    bool all_terms = true;
+    for (const Node* list = arg_lists->head; list != NULL; list = list->next)
+    {
+        for (const Node* arg = list->arg_list.args.head; arg != NULL;
+             arg = arg->next)
+        {
+            all_terms = all_terms && is_term(arg);
+        }
+    }
+
+    if (all_terms)
+    {
+        emit(g, "CREATEFRAME");
+        unsigned n = 0;
+        for (const Node* list = arg_lists->head; list != NULL;
+             list = list->next)
+        {
+            for (const Node* arg = list->arg_list.args.head; arg != NULL;
+                 arg = arg->next)
+            {
+                n++;
+                emit(g, "DEFVAR TF@%%p%u", n);
+                fprintf(g->out, "MOVE TF@%%p%u ", n);
+                bool ok = put_term(g, arg);
+                fputc('\n', g->out);
+                if (!ok)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    for (const Node* list = arg_lists->head; list != NULL; list = list->next)
+    {
+        for (const Node* arg = list->arg_list.args.head; arg != NULL;
+             arg = arg->next)
+        {
+            if (!gen_expr(g, arg))
+            {
+                return false;
+            }
+        }
+    }
+    emit(g, "CREATEFRAME");
+    for (unsigned n = 1; n <= count; n++)
+    {
+        emit(g, "DEFVAR TF@%%p%u", n);
+    }
+    for (unsigned n = count; n > 0; n--)
+    {
+        emit(g, "POPS TF@%%p%u", n);
+    }
+    return true;
+}
+
+/* Generates a call of a user function. With want_value the call leaves its
+ * value on the data stack (nil@nil for a Unit function), otherwise it leaves
+ * nothing. False on failure. */
 static bool gen_call(Gen* g, const Node* call, const char* name,
-                     const List* arg_lists)
+                     const List* arg_lists, bool want_value)
 {
     const Node* callee = find_function(g, name);
     if (callee == NULL)
     {
         return unsupported(call);
     }
-    for (const Node* list = arg_lists->head; list != NULL; list = list->next)
+    unsigned count = count_nested(arg_lists, false);
+    if (count != count_nested(&callee->func_def.param_lists, true))
     {
-        if (list->arg_list.args.head != NULL)
-        {
-            return unsupported(call);
-        }
+        fprintf(stderr, "codegen: wrong argument count for '%s' at %d:%d\n",
+                name, call->pos.line, call->pos.col);
+        return false;
     }
-    emit(g, "CREATEFRAME");
+    if (!gen_args(g, arg_lists, count))
+    {
+        return false;
+    }
     emit(g, "CALL $%s", name);
+
+    bool callee_unit = callee->func_def.ret_type == TY_UNIT;
+    if (want_value && callee_unit)
+    {
+        emit(g, "PUSHS nil@nil");
+    }
+    else if (!want_value && !callee_unit)
+    {
+        emit(g, "POPS GF@%%tmp");
+    }
     return true;
+}
+
+/* Generates an expression and leaves its value on the data stack. False on
+ * failure. */
+static bool gen_expr(Gen* g, const Node* expr)
+{
+    if (is_term(expr))
+    {
+        fputs("PUSHS ", g->out);
+        bool ok = put_term(g, expr);
+        fputc('\n', g->out);
+        return ok;
+    }
+    if (expr->kind == N_CALL)
+    {
+        return gen_call(g, expr, expr->call.name, &expr->call.arg_lists, true);
+    }
+    return unsupported(expr);
 }
 
 /* Generates an expression whose value is not used: a term has no side
@@ -238,24 +378,65 @@ static bool gen_discard(Gen* g, const Node* expr)
     }
     if (expr->kind == N_CALL)
     {
-        return gen_call(g, expr, expr->call.name, &expr->call.arg_lists);
+        return gen_call(g, expr, expr->call.name, &expr->call.arg_lists, false);
     }
-    return unsupported(expr);
+    if (!gen_expr(g, expr))
+    {
+        return false;
+    }
+    emit(g, "POPS GF@%%tmp");
+    return true;
 }
 
-/* Stores the value of expr into local number id of name. False on failure. */
-static bool gen_store(Gen* g, const char* name, unsigned id, const Node* expr)
+/* Generates a value that becomes the result of the current function: left
+ * on the data stack, or discarded when the function returns Unit. False on
+ * failure. */
+static bool gen_result(Gen* g, const Node* expr)
 {
-    if (!is_term(expr))
+    return g->returns_unit ? gen_discard(g, expr) : gen_expr(g, expr);
+}
+
+/* Stores the value of expr into variable b: a term with one MOVE, anything
+ * else through the data stack. False on failure. */
+static bool gen_store(Gen* g, const Binding* b, const Node* expr)
+{
+    if (is_term(expr))
     {
-        return unsupported(expr);
+        fputs("MOVE ", g->out);
+        put_var(g, b);
+        fputc(' ', g->out);
+        bool ok = put_term(g, expr);
+        fputc('\n', g->out);
+        return ok;
     }
-    fputs("MOVE ", g->out);
-    put_var(g, name, id);
-    fputc(' ', g->out);
-    bool ok = put_term(g, expr);
+    if (!gen_expr(g, expr))
+    {
+        return false;
+    }
+    fputs("POPS ", g->out);
+    put_var(g, b);
     fputc('\n', g->out);
-    return ok;
+    return true;
+}
+
+/* Generates return: the value becomes the result (Spec 2.3 rule 1; a Unit
+ * function evaluates and drops it, rule 4), then the frame goes back and
+ * control returns. A bare return is allowed only in a Unit function. False
+ * on failure. */
+static bool gen_return(Gen* g, const Node* stmt)
+{
+    const Node* value = stmt->return_stmt.value;
+    if (value == NULL && !g->returns_unit)
+    {
+        return unsupported(stmt);
+    }
+    if (value != NULL && !gen_result(g, value))
+    {
+        return false;
+    }
+    emit(g, "POPFRAME");
+    emit(g, "RETURN");
+    return true;
 }
 
 static bool gen_stmt(Gen* g, const Node* stmt);
@@ -286,20 +467,21 @@ static bool gen_stmt(Gen* g, const Node* stmt)
     {
         /* Numbered in the same order as declare_locals; the value is computed
          * before the new name becomes visible. */
-        unsigned id = ++g->var_count;
-        return gen_store(g, stmt->var_def.name, id, stmt->var_def.init) &&
-               bind(g, stmt->var_def.name, id);
+        Binding b = {stmt->var_def.name, ++g->var_count, false};
+        return gen_store(g, &b, stmt->var_def.init) && bind(g, b);
     }
     case N_ASSIGN:
     {
         const Binding* b = resolve(g, stmt->assign.name);
-        return b != NULL && gen_store(g, b->name, b->id, stmt->assign.value);
+        return b != NULL && gen_store(g, b, stmt->assign.value);
     }
     case N_EXPR_STMT:
         return gen_discard(g, stmt->expr_stmt.expr);
     case N_CALL_STMT:
         return gen_call(g, stmt, stmt->call_stmt.name,
-                        &stmt->call_stmt.arg_lists);
+                        &stmt->call_stmt.arg_lists, false);
+    case N_RETURN_STMT:
+        return gen_return(g, stmt);
     case N_BLOCK:
         return gen_block(g, stmt);
     default:
@@ -322,18 +504,22 @@ static void declare_locals(Gen* g, const Node* stmt)
         }
         break;
     case N_VAR_DEF:
-        g->var_count++;
+    {
+        Binding b = {stmt->var_def.name, ++g->var_count, false};
         fputs("DEFVAR ", g->out);
-        put_var(g, stmt->var_def.name, g->var_count);
+        put_var(g, &b);
         fputc('\n', g->out);
         break;
+    }
     default:
         break;
     }
 }
 
-/* Generates a function body: a block (multi-line form) or a single
- * expression (single-line form). False on failure. */
+/* Generates a function body: a single expression (single-line form) or a
+ * block whose last statement, if it is an expression or a call, gives the
+ * result (Spec 2.3 rule 2). Any other last statement leaves () or has
+ * returned already. False on failure. */
 static bool gen_body(Gen* g, const Node* body)
 {
     if (body == NULL)
@@ -342,9 +528,57 @@ static bool gen_body(Gen* g, const Node* body)
     }
     if (body->kind != N_BLOCK)
     {
-        return gen_discard(g, body);
+        return gen_result(g, body);
     }
-    return gen_block(g, body);
+
+    for (const Node* stmt = body->block.stmts.head; stmt != NULL;
+         stmt = stmt->next)
+    {
+        bool ok;
+        if (stmt->next != NULL)
+        {
+            ok = gen_stmt(g, stmt);
+        }
+        else if (stmt->kind == N_EXPR_STMT)
+        {
+            ok = gen_result(g, stmt->expr_stmt.expr);
+        }
+        else if (stmt->kind == N_CALL_STMT)
+        {
+            ok = gen_call(g, stmt, stmt->call_stmt.name,
+                          &stmt->call_stmt.arg_lists, !g->returns_unit);
+        }
+        else
+        {
+            ok = gen_stmt(g, stmt);
+        }
+        if (!ok)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Makes the parameters of func visible as LF@%p1, LF@%p2, ... in the order
+ * of all its parameter lists. False if allocation fails. */
+static bool bind_params(Gen* g, const Node* func)
+{
+    unsigned n = 0;
+    for (const Node* list = func->func_def.param_lists.head; list != NULL;
+         list = list->next)
+    {
+        for (const Node* param = list->param_list.params.head; param != NULL;
+             param = param->next)
+        {
+            Binding b = {param->param.name, ++n, true};
+            if (!bind(g, b))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 /* Generates one function definition. The caller prepares TF with
@@ -357,13 +591,14 @@ static bool gen_function(Gen* g, const Node* func)
 
     g->binding_count = 0;
     g->var_count = 0;
+    g->returns_unit = func->func_def.ret_type == TY_UNIT;
     if (func->func_def.body != NULL)
     {
         declare_locals(g, func->func_def.body);
     }
     g->var_count = 0;
 
-    if (!gen_body(g, func->func_def.body))
+    if (!bind_params(g, func) || !gen_body(g, func->func_def.body))
     {
         return false;
     }
@@ -413,6 +648,7 @@ int codegen_generate(const Node* program, FILE* out)
     Gen g = {.out = out, .program = program};
 
     emit(&g, ".IFJcode26");
+    emit(&g, "DEFVAR GF@%%tmp");
     emit(&g, "CREATEFRAME");
     emit(&g, "CALL $%s", main_func->func_def.name);
     emit(&g, "EXIT int@0");
