@@ -70,6 +70,18 @@ the then-branch:
     LABEL %if<n>_else
     <else>
     LABEL %if<n>_end
+
+A while loop (#56) takes a number from the same counter. Its condition is
+tested before every iteration, the first one included, so a loop that never
+runs only evaluates the condition once:
+    LABEL %while<n>_cond
+    <condition>
+    PUSHS bool@false
+    JUMPIFEQS %while<n>_end
+    <body>
+    JUMP %while<n>_cond
+    LABEL %while<n>_end
+The body declares nothing itself: its locals were declared after PUSHFRAME.
 */
 
 #include "codegen.h"
@@ -592,6 +604,27 @@ static bool gen_if(Gen* g, const Node* stmt)
     return true;
 }
 
+/* Generates a while loop, layout at the top of the file. The body is a scope
+ * of its own (Spec 2.5, p.7). False on failure. */
+static bool gen_while(Gen* g, const Node* stmt)
+{
+    unsigned n = ++g->label_count;
+    emit(g, "LABEL %%while%u_cond", n);
+    if (!gen_expr(g, stmt->while_stmt.cond))
+    {
+        return false;
+    }
+    emit(g, "PUSHS bool@false");
+    emit(g, "JUMPIFEQS %%while%u_end", n);
+    if (!gen_branch(g, stmt->while_stmt.body))
+    {
+        return false;
+    }
+    emit(g, "JUMP %%while%u_cond", n);
+    emit(g, "LABEL %%while%u_end", n);
+    return true;
+}
+
 /* Generates the statements of a block in a scope of their own. False on
  * failure. */
 static bool gen_block(Gen* g, const Node* block)
@@ -635,6 +668,8 @@ static bool gen_stmt(Gen* g, const Node* stmt)
         return gen_return(g, stmt);
     case N_IF_STMT:
         return gen_if(g, stmt);
+    case N_WHILE_STMT:
+        return gen_while(g, stmt);
     case N_BLOCK:
         return gen_block(g, stmt);
     default:
@@ -672,6 +707,10 @@ static void declare_locals(Gen* g, const Node* stmt)
         {
             declare_locals(g, stmt->if_stmt.else_body);
         }
+        break;
+    case N_WHILE_STMT:
+        /* The body's locals are declared once, here, never inside the loop */
+        declare_locals(g, stmt->while_stmt.body);
         break;
     default:
         break;
