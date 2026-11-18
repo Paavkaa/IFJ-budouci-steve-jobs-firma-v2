@@ -51,7 +51,6 @@ typedef enum
     /* statements */
     N_VAR_DEF,
     N_ASSIGN,
-    N_CALL_STMT,
     N_EXPR_STMT,
     N_RETURN_STMT,
     N_IF_STMT,
@@ -135,11 +134,6 @@ struct Node
             const char* name;
             Node* value;
         } assign;
-        struct
-        {
-            const char* name;
-            List arg_lists;
-        } call_stmt;
         struct
         {
             Node* expr;
