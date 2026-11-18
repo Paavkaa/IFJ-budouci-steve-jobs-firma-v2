@@ -43,3 +43,36 @@ SymVar* scope_stack_lookup(const ScopeStack* stack, const char* name)
     (void)name;
     return NULL;
 }
+
+FuncTable* func_table_new(void)
+{
+    return NULL;
+}
+
+void func_table_free(FuncTable* table)
+{
+    (void)table;
+}
+
+SymtableResult func_table_insert(FuncTable* table, SymFunc func)
+{
+    (void)table;
+    (void)func;
+    return SYMTABLE_ERR_INTERNAL;
+}
+
+SymFunc* func_table_lookup(const FuncTable* table, const char* name)
+{
+    (void)table;
+    (void)name;
+    return NULL;
+}
+
+SymFunc* func_table_lookup_method(const FuncTable* table, Type receiver,
+                                  const char* name)
+{
+    (void)table;
+    (void)receiver;
+    (void)name;
+    return NULL;
+}
