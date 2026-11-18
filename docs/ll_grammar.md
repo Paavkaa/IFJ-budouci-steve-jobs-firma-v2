@@ -1,7 +1,7 @@
 1: <prog> -> <prolog> <after_prolog>
 
 2: <prolog> -> TOKEN_IMPORT TOKEN_ID TOKEN_DOT TOKEN_MUL
-# Rule 2 needs to check whether TOKEN_ID is "ifj26", if not, error 2
+# Rule 2 checks whether TOKEN_ID is "ifj26", error 2 otherwise
 
 3: <after_prolog> -> TOKEN_NEWLINE <top_level> TOKEN_EOF
 4: <after_prolog> -> TOKEN_EOF
@@ -11,7 +11,6 @@
 7: <top_level> -> ε
 
 8: <func_def> -> <opt_main> TOKEN_DEF <func_head> <body>
-# <func_def> consumes the line end that terminates its own body, which is why rule 5 carries no separator
 
 9: <opt_main> -> TOKEN_AT_MAIN <main_eol>
 10: <opt_main> -> ε
@@ -38,132 +37,129 @@
 23: <param_rest> -> ε
 
 24: <comma_rest> -> <param> <param_rest>
-# The lexer emits no TOKEN_NEWLINE inside parentheses, meaning rule 23 rejects the allowed form too
-# The code therefore needs to check line numbers:
-# comma.line < rpar.line is accepted
-# comma.line == rpar.line is rejected with error 2
+25: <comma_rest> -> ε
+# A trailing comma is only legal if comma.line < rpar.line, error 2 otherwise
 
-25: <opt_return_type> -> TOKEN_COLON <type>
-26: <opt_return_type> -> ε
+26: <opt_return_type> -> TOKEN_COLON <type>
+27: <opt_return_type> -> ε
 
-27: <type> -> TOKEN_INT
-28: <type> -> TOKEN_DOUBLE
-29: <type> -> TOKEN_STRING
-30: <type> -> TOKEN_UNIT
-31: <type> -> TOKEN_BOOLEAN
+28: <type> -> TOKEN_INT
+29: <type> -> TOKEN_DOUBLE
+30: <type> -> TOKEN_STRING
+31: <type> -> TOKEN_UNIT
+32: <type> -> TOKEN_BOOLEAN
 
-32: <body> -> TOKEN_ASSIGN <expr> TOKEN_NEWLINE
-33: <body> -> TOKEN_NEWLINE <block>
+33: <body> -> TOKEN_ASSIGN <body_rest>
 
-34: <block> -> TOKEN_INDENT <stmt_list> TOKEN_DEDENT
+34: <body_rest> -> <expr> TOKEN_NEWLINE
+35: <body_rest> -> TOKEN_NEWLINE <block>
+# At EOF, synthesize NEWLINE for an unterminated logical line before pending DEDENT/EOF
+# Don't duplicate an existing NEWLINE
 
-35: <stmt_list> -> <stmt> <stmt_end>
+36: <block> -> TOKEN_INDENT <stmt_list> TOKEN_DEDENT
 
-36: <stmt> -> <var_def>
-37: <stmt> -> <id_stmt>
-38: <stmt> -> <expr>
-39: <stmt> -> <return_stmt>
-40: <stmt> -> <if_stmt>
-41: <stmt> -> <while_stmt>
-42: <stmt> -> <for_stmt>
-# <stmt> has multiple conflicts because an expression may begin with an identifier or with if
-# Rules for the identifier-initial statement and the if-statement take priority over the plain-expression alternative
-# Both are resolved by priority and by looking one token further in the parser
+37: <stmt_list> -> <stmt> <stmt_end>
 
-43: <stmt_end> -> TOKEN_NEWLINE <after_nl>
-44: <stmt_end> -> TOKEN_SEMICOLON <after_semi>
-45: <stmt_end> -> ε
-46: <stmt_end> -> <stmt_list>
-# A statement whose body is a block has already consumed the block's closing DEDENT
-# So the next statement can follow with no separator between them
-# This rule continues the list in that case
-# The side effect is that two inline statements on one line are also accepted
-# The parser must reject those with error 2, as it knows whether the previous statement ended in a block
+38: <stmt> -> <var_def>
+39: <stmt> -> <id_stmt>
+40: <stmt> -> <expr>
+41: <stmt> -> <return_stmt>
+42: <stmt> -> <if_stmt>
+43: <stmt> -> <while_stmt>
+44: <stmt> -> <for_stmt>
+# A logical line must not begin with an operator
+# ID followed by ASSIGN selects rule 39, otherwise 40
+# IF uses the shared structural if parser
 
-47: <after_nl> -> <stmt_list>
-48: <after_nl> -> TOKEN_NEWLINE <after_nl>
-49: <after_nl> -> ε
+45: <stmt_end> -> TOKEN_NEWLINE <after_nl>
+46: <stmt_end> -> TOKEN_SEMICOLON <after_semi>
+47: <stmt_end> -> <stmt_list>
+48: <stmt_end> -> ε
+# Rule 47 is allowed only when the preceding construct consumed its closing DEDENT
+# Direct continuation without that terminator is error 2
 
-50: <after_semi> -> <stmt> <stmt_end>
-51: <after_semi> -> TOKEN_NEWLINE <after_nl>
-52: <after_semi> -> ε
+49: <after_nl> -> <stmt_list>
+50: <after_nl> -> ε
 
-53: <var_def> -> TOKEN_VAL <var_decl>
-54: <var_def> -> TOKEN_VAR <var_decl>
+51: <after_semi> -> <stmt> <stmt_end>
+52: <after_semi> -> TOKEN_NEWLINE <after_nl>
+53: <after_semi> -> ε
 
-55: <var_decl> -> TOKEN_ID <opt_annotation> TOKEN_ASSIGN <expr>
+54: <var_def> -> TOKEN_VAL <var_decl>
+55: <var_def> -> TOKEN_VAR <var_decl>
 
-56: <opt_annotation> -> TOKEN_COLON <type>
-57: <opt_annotation> -> ε
+56: <var_decl> -> TOKEN_ID <opt_annotation> TOKEN_ASSIGN <expr>
 
-58: <id_stmt> -> TOKEN_ID <after_id>
+57: <opt_annotation> -> TOKEN_COLON <type>
+58: <opt_annotation> -> ε
 
-59: <after_id> -> TOKEN_ASSIGN <expr>
-60: <after_id> -> TOKEN_LPAR <arg_list> TOKEN_RPAR
-61: <after_id> -> <expr_rest>
-# <expr_rest> resumes the precedence parser with the consumed TOKEN_ID as its left operand
-# It may consume nothing and must stop before TOKEN_ASSIGN, TOKEN_NEWLINE, TOKEN_SEMICOLON and TOKEN_DEDENT
-# TOKEN_ASSIGN isn't an expression operator
+59: <id_stmt> -> TOKEN_ID TOKEN_ASSIGN <expr>
 
-62: <arg_list> -> ε
-63: <arg_list> -> <expr> <arg_list_rest>
+60: <if_stmt> -> TOKEN_IF <expr> TOKEN_THEN <branch_body> <else_part>
 
-64: <arg_list_rest> -> TOKEN_COMMA <expr> <arg_list_rest>
-65: <arg_list_rest> -> ε
+61: <else_part> -> TOKEN_ELSE <else_next>
+62: <else_part> -> TOKEN_NEWLINE <after_nl_else>
+63: <else_part> -> ε
 
-66: <if_stmt> -> TOKEN_IF <expr> TOKEN_THEN <branch_body> <else_part>
+64: <after_nl_else> -> TOKEN_ELSE <else_next>
 
-67: <else_part> -> TOKEN_ELSE <else_next>
-68: <else_part> -> TOKEN_NEWLINE <after_nl_else>
-69: <else_part> -> ε
+65: <else_next> -> <branch_body>
+66: <else_next> -> <if_stmt>
+# Bind ELSE or NEWLINE ELSE to the nearest unfinished IF
+# For NEWLINE, only consume it if ELSE follows, otherwise rule 63
+# After ELSE, IF selects rule 66
+# A line-leading ELSE must have the same logical-line indentation as its IF
 
-70: <after_nl_else> -> TOKEN_ELSE <else_next>
-71: <after_nl_else> -> ε
+67: <while_stmt> -> TOKEN_WHILE <expr> TOKEN_DO <branch_body>
 
-72: <else_next> -> <branch_body>
-73: <else_next> -> <if_stmt>
-# Both alternatives begin on IF once an if may be an expression
-# Inside an else-if chain an IF continues the chain rather than starting a new statement
-# Resolved by rule priority
+68: <return_stmt> -> TOKEN_RETURN <return_rest>
 
-74: <while_stmt> -> TOKEN_WHILE <expr> TOKEN_DO <branch_body>
+69: <return_rest> -> <expr>
+70: <return_rest> -> ε
+# Empty return is selected on NEWLINE, SEMICOLON, DEDENT or ELSE, consume none of them
+# Bare return is Unit-only (semantic check)
 
-75: <return_stmt> -> TOKEN_RETURN <return_rest>
+71: <branch_body> -> <inline_stmt>
+72: <branch_body> -> TOKEN_NEWLINE <block>
 
-76: <return_rest> -> <expr>
-77: <return_rest> -> ε
-# Empty return is Unit-only - semantic check
+73: <inline_stmt> -> <id_stmt>
+74: <inline_stmt> -> <return_stmt>
+75: <inline_stmt> -> <if_stmt>
+76: <inline_stmt> -> <while_stmt>
+77: <inline_stmt> -> <for_stmt>
+78: <inline_stmt> -> <expr>
+# Inline-body separators belong to the enclosing statement/if
+# ID dispatch and nearest-else binding are the same as for <stmt>
 
-78: <branch_body> -> <expr>
-79: <branch_body> -> TOKEN_NEWLINE <block>
+79: <for_stmt> -> TOKEN_FOR <for_head> TOKEN_DO <branch_body>
 
-80: <for_stmt> -> TOKEN_FOR <for_head> TOKEN_DO <branch_body>
+80: <for_head> -> <generator> <inline_guards>
+81: <for_head> -> TOKEN_NEWLINE TOKEN_INDENT <generator> TOKEN_NEWLINE <multiline_guards> TOKEN_DEDENT
 
-81: <for_head> -> <generator> <guards>
-82: <for_head> -> TOKEN_NEWLINE TOKEN_INDENT <generator> TOKEN_NEWLINE <guards> TOKEN_DEDENT
+82: <generator> -> TOKEN_ID TOKEN_LEFT_ARROW <expr> <range_op> <expr> <opt_step>
 
-83: <generator> -> TOKEN_ID TOKEN_LEFT_ARROW <expr> <range_op> <expr> <opt_step>
+83: <range_op> -> TOKEN_ID
 
-84: <range_op> -> TOKEN_ID
-# The identifier must be "to" or "until", error 2 otherwise
+84: <opt_step> -> TOKEN_ID <expr>
+85: <opt_step> -> ε
+# <range_op> text must be "to" or "until"
+# "by" is legal only after "to", error 2 otherwise
 
-85: <opt_step> -> TOKEN_ID <expr>
-# The identifier must be "by", error 2 otherwise
-86: <opt_step> -> ε
+86: <inline_guards> -> <guard> <inline_guards>
+87: <inline_guards> -> ε
 
-87: <guards> -> <guard> <guards>
-88: <guards> -> ε
+88: <multiline_guards> -> <guard> TOKEN_NEWLINE <multiline_guards>
+89: <multiline_guards> -> ε
 
-89: <guard> -> TOKEN_IF <expr> TOKEN_NEWLINE
+90: <guard> -> TOKEN_IF <expr>
 
-90: <ext_def> -> TOKEN_EXTENSION TOKEN_LPAR <param> TOKEN_RPAR TOKEN_NEWLINE <ext_body>
+91: <ext_def> -> TOKEN_EXTENSION TOKEN_LPAR <param> TOKEN_RPAR TOKEN_NEWLINE <ext_body>
 
-91: <ext_body> -> TOKEN_INDENT <ext_list> TOKEN_DEDENT
+92: <ext_body> -> TOKEN_INDENT <ext_list> TOKEN_DEDENT
 
-92: <ext_list> -> <ext_method> <ext_list>
-93: <ext_list> -> ε
+93: <ext_list> -> <ext_method> <ext_list_rest>
 
-94: <ext_method> -> TOKEN_DEF <func_head> <body>
+94: <ext_list_rest> -> <ext_method> <ext_list_rest>
+95: <ext_list_rest> -> ε
 
-# If and While functions end with a TOKEN_DEDENT
-# <expr> must stop at THEN, DO and ASSIGN, as they aren't operators
+96: <ext_method> -> TOKEN_DEF <func_head> <body>
