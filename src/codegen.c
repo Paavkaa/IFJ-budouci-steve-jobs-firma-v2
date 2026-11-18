@@ -227,7 +227,6 @@ static bool is_statement(const Node* node)
     {
     case N_VAR_DEF:
     case N_ASSIGN:
-    case N_CALL_STMT:
     case N_EXPR_STMT:
     case N_RETURN_STMT:
     case N_IF_STMT:
@@ -1031,9 +1030,6 @@ static bool gen_stmt(Gen* g, const Node* stmt)
     }
     case N_EXPR_STMT:
         return gen_discard(g, stmt->expr_stmt.expr);
-    case N_CALL_STMT:
-        return gen_call(g, stmt, stmt->call_stmt.name,
-                        &stmt->call_stmt.arg_lists, false);
     case N_RETURN_STMT:
         return gen_return(g, stmt);
     case N_IF_STMT:
@@ -1113,11 +1109,6 @@ static bool gen_body(Gen* g, const Node* body)
         else if (stmt->kind == N_EXPR_STMT)
         {
             ok = gen_result(g, stmt->expr_stmt.expr);
-        }
-        else if (stmt->kind == N_CALL_STMT)
-        {
-            ok = gen_call(g, stmt, stmt->call_stmt.name,
-                          &stmt->call_stmt.arg_lists, !g->returns_unit);
         }
         else if (is_statement(stmt))
         {
