@@ -687,3 +687,40 @@ Node* parser_parse_expr(Parser* p, ExprContext ctx)
 {
     return expr_parse(p, ctx);
 }
+
+/* Result of the last parse_expr() call, for the one-shot entry below */
+static int one_shot_status;
+
+/*
+Parses exactly one expression from the current lexer position for callers
+that have no Parser of their own (the unit tests of the expression core).
+The expression must be followed by a line end or the end of input, so an
+input holding more than one expression is still a syntax error.
+*/
+Node* parse_expr(void)
+{
+    Parser p = {0};
+    p.at_logical_line_start = true;
+    ExprContext ctx = {false, false, false};
+
+    Node* root = parser_parse_expr(&p, ctx);
+    if (root != NULL && p.code == 0)
+    {
+        token_type_t next = parser_peek(&p, 0).type;
+        if (next != TOKEN_NEWLINE && next != TOKEN_EOF &&
+            next != TOKEN_SEMICOLON && next != TOKEN_DEDENT)
+        {
+            parser_set_error(&p, 2);
+        }
+    }
+
+    parser_release(&p);
+    one_shot_status = p.code;
+    return p.code == 0 ? root : NULL;
+}
+
+/* Error code of the last parse_expr(): 0, 2 (syntax) or 99 (internal) */
+int parse_expr_status(void)
+{
+    return one_shot_status;
+}

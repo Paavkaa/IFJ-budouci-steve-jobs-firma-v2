@@ -38,6 +38,12 @@ static void parser_cleanup(Parser* p)
     }
 }
 
+/* Releases a Parser its owner discards, including buffered token strings */
+void parser_release(Parser* p)
+{
+    parser_cleanup(p);
+}
+
 /* Records the first error, later codes never overwrite it */
 void parser_set_error(Parser* p, int code)
 {

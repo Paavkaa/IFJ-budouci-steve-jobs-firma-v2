@@ -1,7 +1,7 @@
 /*
 Implementace prekladace imperativniho jazyka IFJ26
 Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
-Autori: xpytlia00 - Adam Pytlik
+Autori: xpytlia00 - Adam Pytlik, xtmejvo00 - Vojtech Tmej
 */
 
 #ifndef IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
@@ -66,5 +66,16 @@ Node* parser_parse_if_expr(Parser* p);
 /* Expression parser interface (implemented in parser_expr.c) */
 bool parser_can_start_expr(token_type_t t);
 Node* parser_parse_expr(Parser* p, ExprContext ctx);
+
+/* Releases a Parser whose owner discards it (implemented in parser.c) */
+void parser_release(Parser* p);
+
+/* One-shot entry of the expression parser kept from the standalone version:
+   reads exactly one expression from the current lexer position, returns its
+   AST root and reports the outcome through parse_expr_status().
+   TODO (#36): drop both once every caller goes through parser_parse(). */
+int parse_expr_status(void);
+Node* parse_expr(void);
+Node* parse_expr(void);
 
 #endif // IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
