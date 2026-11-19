@@ -64,4 +64,44 @@ its scope is popped; NULL if the name is not visible (error 3).
 */
 SymVar* scope_stack_lookup(const ScopeStack* stack, const char* name);
 
+/*
+A user function or an extension method (EXTKW). Kept apart from the scope
+stack: a function can be called before its definition (Spec 2.3).
+*/
+typedef struct
+{
+    const char* name;
+    /* N_PARAM_LIST nodes of the definition with the names and types of the
+     * parameters; empty for a function without a parameter list
+     * (PARAMLISTS) */
+    const List* param_lists;
+    Type ret_type;     /* TY_UNKNOWN until inferred from the body */
+    bool has_ret_type; /* written in the header */
+    bool is_main;
+    bool is_method; /* extension method, called only on its receiver */
+    Type receiver;  /* receiver type of a method */
+} SymFunc;
+
+typedef struct FuncTable FuncTable;
+
+/* Creates an empty table, NULL if allocation fails */
+FuncTable* func_table_new(void);
+/* Frees the table; NULL does nothing */
+void func_table_free(FuncTable* table);
+
+/*
+Inserts the signature of func, its body is not needed (first pass). Functions
+cannot be overloaded, the same name twice is SYMTABLE_ERR_REDEFINED (Spec
+2.3); for methods only within one receiver type (Spec 5.9). The record is
+copied.
+*/
+SymtableResult func_table_insert(FuncTable* table, SymFunc func);
+
+/* Finds the function name, NULL if there is none (error 3). The record may be
+ * updated (ret_type). Methods are not found here. */
+SymFunc* func_table_lookup(const FuncTable* table, const char* name);
+/* Finds the method name of the receiver type, NULL if there is none */
+SymFunc* func_table_lookup_method(const FuncTable* table, Type receiver,
+                                  const char* name);
+
 #endif // IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_SYMTABLE_H
