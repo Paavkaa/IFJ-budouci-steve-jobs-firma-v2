@@ -167,13 +167,34 @@ inline Node *Call(const char *name,
     return call;
 }
 
+inline Node *Bin(token_type_t op, Node *lhs, Node *rhs) {
+    Node *bin = New(N_BIN_OP);
+    bin->bin_op.op = op;
+    bin->bin_op.lhs = lhs;
+    bin->bin_op.rhs = rhs;
+    return bin;
+}
+
+inline Node *Cast(Node *operand, Type from = TY_INT, Type to = TY_DOUBLE) {
+    Node *cast = New(N_CAST);
+    cast->cast.from = from;
+    cast->cast.to = to;
+    cast->cast.operand = operand;
+    return cast;
+}
+
+inline Node *ExprStmt(Node *expr) {
+    Node *stmt = New(N_EXPR_STMT);
+    stmt->expr_stmt.expr = expr;
+    return stmt;
+}
+
+// A call used as a statement: N_EXPR_STMT around N_CALL, as the parser builds
+// it.
 inline Node *CallStmt(const char *name,
                       std::initializer_list<std::initializer_list<Node *>>
                           arg_lists = {{}}) {
-    Node *call = New(N_CALL_STMT);
-    call->call_stmt.name = ast_strdup(name);
-    AddArgLists(&call->call_stmt.arg_lists, arg_lists);
-    return call;
+    return ExprStmt(Call(name, arg_lists));
 }
 
 inline Node *Main(const char *name, Node *body) {
