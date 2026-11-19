@@ -404,7 +404,7 @@ static Node* parse_expr_branch_body(Parser* p)
 
 /*
 True when a branch body can stand for a value: an expression statement, an
-if-expression, or a block whose last statement is one of those. 
+if-expression, or a block whose last statement is one of those.
 Assignments, definitions, loops and returns yield ().
 */
 static bool branch_yields_value(const Node* node)
