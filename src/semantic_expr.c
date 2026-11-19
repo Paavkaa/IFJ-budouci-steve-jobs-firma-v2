@@ -476,6 +476,70 @@ static Node* check_member(Sem* s, Node* e)
     return e;
 }
 
+/*
+An if used as an expression (CONTROL, Spec 5.3, p.11): else is mandatory and
+the results of both branches have to be of the same type, with an implicit
+conversion if need be.
+*/
+static Node* check_if_expr(Sem* s, Node* e)
+{
+    if (!sem_check_cond(s, &e->if_expr.cond, "condition"))
+        return NULL;
+    if (e->if_expr.else_body == NULL)
+    {
+        sem_fail(s, SEM_ERR_TYPE, e->pos,
+                 "if used as an expression needs else");
+        return NULL;
+    }
+
+    bool then_returns = false;
+    bool else_returns = false;
+    if (!scope_stack_push(s->scopes))
+    {
+        sem_fail(s, SEM_ERR_INTERNAL, e->pos, "out of memory");
+        return NULL;
+    }
+    Type then_type = sem_check_body(s, e->if_expr.then_body, &then_returns);
+    scope_stack_pop(s->scopes);
+    if (s->err != 0)
+        return NULL;
+
+    if (!scope_stack_push(s->scopes))
+    {
+        sem_fail(s, SEM_ERR_INTERNAL, e->pos, "out of memory");
+        return NULL;
+    }
+    Type else_type = sem_check_body(s, e->if_expr.else_body, &else_returns);
+    scope_stack_pop(s->scopes);
+    if (s->err != 0)
+        return NULL;
+
+    if (then_returns || else_returns || then_type == TY_UNKNOWN ||
+        else_type == TY_UNKNOWN)
+    {
+        sem_fail(s, SEM_ERR_TYPE, e->pos, "a branch of if has no value");
+        return NULL;
+    }
+
+    Type result = then_type;
+    if (then_type != else_type)
+    {
+        if (!sem_is_numeric(then_type) || !sem_is_numeric(else_type))
+        {
+            sem_fail(s, SEM_ERR_TYPE, e->pos,
+                     "branches of if have types %s and %s",
+                     sem_type_name(then_type), sem_type_name(else_type));
+            return NULL;
+        }
+        result = arith_type(then_type, else_type);
+        if (!sem_coerce_body_result(s, &e->if_expr.then_body, result) ||
+            !sem_coerce_body_result(s, &e->if_expr.else_body, result))
+            return NULL;
+    }
+    e->type = result;
+    return e;
+}
+
 /* --- the interface of the module --- */
 
 bool sem_is_expr_kind(NodeKind kind)
@@ -576,6 +640,8 @@ Node* sem_check_expr(Sem* s, Node* e)
         return sem_check_call(s, e);
     case N_MEMBER:
         return check_member(s, e);
+    case N_IF_EXPR:
+        return check_if_expr(s, e);
     case N_CAST:
         /* the analysis inserted it itself, it is not checked twice */
         return e;
