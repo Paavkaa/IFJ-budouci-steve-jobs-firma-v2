@@ -1,4 +1,59 @@
+/*
+Implementace prekladace imperativniho jazyka IFJ26
+Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
+Autori: xpytlia00 - Adam Pytlik
+*/
+
 #ifndef IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
 #define IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
 
-#endif //IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
+#include "ast.h"
+#include "lexer.h"
+#include <stdbool.h>
+#include <stddef.h>
+
+#define LOOKAHEAD_CAP 4
+
+typedef struct
+{
+    int code; /* 0 = ok, 1 = lexical, 2 = syntax, 99 = internal */
+
+    /* Circular lookahead buffer of normalized tokens */
+    token_t buf[LOOKAHEAD_CAP];
+    size_t head;
+    size_t count;
+
+    /* Lexer EOF line-normalization state */
+    bool has_line_tokens;
+    bool has_pending_raw;
+    token_t pending_raw;
+
+    /* Context-sensitive grammar guards */
+    bool at_logical_line_start;
+    bool last_consumed_dedent;
+    int indent_depth;
+} Parser;
+
+typedef struct
+{
+    bool stop_at_range_op; /* stops at contextual "to" / "until" */
+    bool stop_at_by;       /* stops at contextual "by" */
+} ExprContext;
+
+/* Shared token-stream and AST helpers (implemented in parser.c) */
+void parser_set_error(Parser* p, int code);
+void parser_free_token_payload(token_t* tok);
+token_t parser_peek(Parser* p, size_t offset);
+token_t parser_consume(Parser* p);
+bool parser_expect(Parser* p, token_type_t expected, token_t* out_tok);
+char* parser_take_arena_string(Parser* p, token_t* tok);
+Node* parser_make_node(Parser* p, NodeKind kind, Pos pos);
+
+/* Structural if-expression hook (implemented in parser.c) */
+Node* parser_parse_if_expr(Parser* p);
+
+/* Expression parser interface (implemented in parser_expr.c) */
+bool parser_can_start_expr(token_type_t t);
+Node* parser_parse_expr(Parser* p, ExprContext ctx);
+
+#endif // IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
