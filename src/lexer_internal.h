@@ -2,7 +2,6 @@
 #define IFJ_LEXER_INTERNAL_H
 #include <stdio.h>
 #include <stdbool.h>
-#include <stddef.h>
 
 #include "lexer.h"
 
@@ -41,6 +40,20 @@ typedef struct
     size_t paren_depth;
     int logical_line_indent;
     bool line_has_token;
+    /* Indentation blocks (#26). IFJ26 has no braces, so a block is opened by a
+     * deeper logical line and closed by a shallower one (Spec 1.2, p.3).
+     *   indent_stack  - open indentation levels; [0] is always 0 and the values
+     *                   strictly increase, so the top is the current level
+     *   indent_depth  - entries in use, never below 1
+     *   pending_dedent- DEDENTs still owed; one line may close several levels
+     *                   but next_token returns one token per call
+     *   line_start    - a logical line has begun and its indentation has not
+     *                   been compared against the stack yet */
+    int line_indent;
+    int indent_stack[64];
+    size_t indent_depth;
+    int pending_dedent;
+    bool line_start;
 } lexer_t;
 
 typedef enum
