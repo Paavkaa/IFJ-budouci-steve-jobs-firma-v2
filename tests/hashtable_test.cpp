@@ -1,4 +1,14 @@
-// Unit tests for the TRP-izp hash table (#17, covers #16).
+// The TRP-izp hash table (#17, covers #16).
+//
+// Open addressing, so a collision chain is implicit in the probe sequence and
+// a delete may only leave a tombstone behind (Zadani 2.1, p.4). Most of what
+// follows tests that one consequence from a different angle: a probe has to
+// walk through a tombstone, an insert may recycle one but only after the
+// probe has hit an empty slot, and tombstones count towards the load factor.
+//
+// The keys are built so that the collisions are real rather than assumed -
+// CollidingKeys asks ht_hash which keys share a bucket at the current
+// capacity, instead of hoping that two literals happen to.
 
 #include <gtest/gtest.h>
 
@@ -30,9 +40,9 @@ int* NewInt(int value)
     return owned;
 }
 
-// Keys are not copied by the table, so every key used in a test has to
-// outlive it. The vector is reserved up front: without that, a
-// reallocation would move the strings and invalidate the stored pointers.
+// Keys are not copied by the table, so a key has to outlive it. The vector is
+// reserved up front - without that a reallocation would move the strings and
+// dangle every pointer already handed out.
 class KeyPool
 {
   public:
@@ -43,10 +53,9 @@ class KeyPool
 
     const char* Add(const std::string& key)
     {
-        // Short keys live inside the std::string object itself (SSO), so a
-        // reallocation moves the characters and dangles every pointer handed
-        // out so far. Exceeding the reserve must fail loudly here, not show
-        // up later as a test that reads freed memory and still passes.
+        // beware: short keys live inside the std::string itself (SSO), so
+        // exceeding the reserve has to fail here - a test that quietly reads
+        // freed memory would pass anyway.
         assert(keys_.size() < keys_.capacity());
         keys_.push_back(key);
         return keys_.back().c_str();
@@ -65,9 +74,9 @@ class HashtableTest : public ::testing::Test
     }
 };
 
-// Two keys that land in the same bucket, whatever ht_hash does. The first
-// one returned takes the bucket, the second is pushed one probe further,
-// which is what the tombstone tests need.
+// Two keys that land in the same bucket, whatever ht_hash does. The first one
+// takes the bucket, the second is pushed one probe further - which is exactly
+// the shape the tombstone tests need.
 bool FindCollidingPair(const Hashtable* table, KeyPool& pool,
                        const char** first, const char** second)
 {
@@ -93,6 +102,7 @@ bool FindCollidingPair(const Hashtable* table, KeyPool& pool,
     return false;
 }
 
+// --- insert, lookup, delete ----------------------------------------------
 TEST_F(HashtableTest, NewTableIsEmptyAndHasSlots)
 {
     Hashtable* table = ht_new(nullptr);
@@ -169,6 +179,7 @@ TEST_F(HashtableTest, CollidingKeysAreBothFound)
     ht_free(table);
 }
 
+// --- tombstones ----------------------------------------------------------
 // The classic open-addressing bug: deleting the head of a chain must not
 // cut off what sits behind it. A lookup has to walk through the tombstone.
 TEST_F(HashtableTest, LookupWalksThroughATombstone)
@@ -304,6 +315,7 @@ TEST_F(HashtableTest, RejectedDuplicateDoesNotFreeTheCallersValue)
     EXPECT_EQ(g_freed, 1);
 }
 
+// --- growth and the load factor ------------------------------------------
 TEST_F(HashtableTest, GrowthKeepsEveryKey)
 {
     Hashtable* table = ht_new(nullptr);
@@ -401,9 +413,10 @@ TEST_F(HashtableTest, RepeatedFillAndDeleteDoesNotExhaustTheTable)
     ht_free(table);
 }
 
+// --- iteration -----------------------------------------------------------
 // Codegen hoists a DEFVAR for every local to the function entry, so it has to
-// be able to walk a scope. The walk has to survive a rehash: the keys sit in
-// different slots afterwards, but each one must still be visited exactly once.
+// walk a whole scope. The walk also has to survive a rehash - the keys end up
+// in different slots, but each one still comes up exactly once.
 TEST_F(HashtableTest, IterationVisitsEveryEntryOnce)
 {
     Hashtable* table = ht_new(nullptr);
@@ -416,7 +429,7 @@ TEST_F(HashtableTest, IterationVisitsEveryEntryOnce)
     const size_t initial = ht_capacity(table);
     ASSERT_GT(initial, 0u);
 
-    // More than 0.7 * initial, so the table has to grow at least once.
+    // Enough keys to force at least one rehash along the way.
     const size_t count = initial * 2;
     KeyPool pool(count);
     std::vector<const char*> keys;
@@ -443,7 +456,7 @@ TEST_F(HashtableTest, IterationVisitsEveryEntryOnce)
         const int i = *static_cast<int*>(value);
         ASSERT_GE(i, 0);
         ASSERT_LT(static_cast<size_t>(i), count);
-        // The two out-params have to belong together, not merely both exist.
+        // The two out-params have to match each other, not just both be set.
         EXPECT_STREQ(key, keys[i]);
         ++seen[i];
         ++visited;
@@ -460,9 +473,9 @@ TEST_F(HashtableTest, IterationVisitsEveryEntryOnce)
     ht_free(table);
 }
 
-// A walk started after some deletes has to skip the tombstones. Walking them
-// as well would hand out the NULL key and value that ht_delete leaves behind,
-// and report more entries than the table holds.
+// A walk started after some deletes has to skip the tombstones. Handing them
+// out too would mean the NULL key and value ht_delete leaves behind, and more
+// entries than the table holds.
 TEST_F(HashtableTest, IterationSkipsTombstones)
 {
     Hashtable* table = ht_new(nullptr);
@@ -514,8 +527,8 @@ TEST_F(HashtableTest, IterationSkipsTombstones)
     ht_free(table);
 }
 
-// The cursor parks on the capacity once the walk is over, so a caller that
-// keeps calling gets false forever instead of starting the table again.
+// Once the walk is over the cursor parks on the capacity, so a caller that
+// keeps calling just gets false forever instead of starting over.
 TEST_F(HashtableTest, IterationStaysFinishedOnceItEnds)
 {
     Hashtable* table = ht_new(nullptr);
@@ -535,8 +548,8 @@ TEST_F(HashtableTest, IterationStaysFinishedOnceItEnds)
     ht_free(table);
 }
 
-// A caller that wants only the keys, or only the values, passes NULL for the
-// other half.
+// Only after the keys, or only after the values - pass NULL for the other
+// half.
 TEST_F(HashtableTest, IterationAcceptsNullOutParams)
 {
     Hashtable* table = ht_new(nullptr);
@@ -561,10 +574,10 @@ TEST_F(HashtableTest, IterationAcceptsNullOutParams)
     ht_free(table);
 }
 
-// Deleting during a walk is allowed: the slot becomes a tombstone and nothing
-// moves, so the cursor stays meaningful and the remaining entries still come.
-// The value is read before the delete, which is what the header requires -
-// ht_delete frees it, so afterwards it would be a dangling pointer.
+// Deleting during a walk is allowed: the slot turns into a tombstone, nothing
+// moves, the cursor stays meaningful and the rest of the entries still come.
+// beware: the value is read before the delete, as the header asks - ht_delete
+// frees it, so after that it would dangle.
 TEST_F(HashtableTest, IterationToleratesDeletingTheCurrentEntry)
 {
     Hashtable* table = ht_new(CountingFree);
@@ -608,6 +621,7 @@ TEST_F(HashtableTest, IterationToleratesDeletingTheCurrentEntry)
     EXPECT_EQ(g_freed, static_cast<int>(count));
 }
 
+// --- odds and ends -------------------------------------------------------
 TEST_F(HashtableTest, FreeOfNullIsSafe)
 {
     ht_free(nullptr);

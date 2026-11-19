@@ -9,10 +9,8 @@ Autori: xtmejvo00 - Vojtech Tmej
 #include <stdlib.h>
 #include <string.h>
 
-/*
-Stav slotu. SLOT_EMPTY je schvalne nula: tabulka alokovana pres calloc je
-tak hned korektne prazdna a po alokaci se nemusi nic prochazet.
-*/
+/* Slot state. SLOT_EMPTY is deliberately zero, so a calloc'd slot array is
+ * correctly empty already and nothing has to be walked after allocation. */
 typedef enum SlotState
 {
     SLOT_EMPTY = 0,
@@ -22,48 +20,41 @@ typedef enum SlotState
 
 typedef struct Slot
 {
-    const char* key; /* nevlastneny, tabulka ho nekopiruje ani neuvolnuje */
-    void* value;     /* vlastneny, pokud je free_value != NULL */
+    const char* key; //  not owned, the table neither copies nor frees it
+    void* value;     //  owned if free_value != NULL
     SlotState state;
 } Slot;
 
 struct Hashtable
 {
-    Slot* slots; /* vlastni alokace: pri rustu se vymeni jen toto pole */
+    Slot* slots;            // own allocation: growth swaps out just this array
     size_t capacity;
-    size_t count;           /* zive polozky (SLOT_OCCUPIED) */
-    size_t tombstones;      /* nahrobky (SLOT_TOMBSTONE) */
-    HtValueFree free_value; /* smi byt NULL */
+    size_t count;           //  live entries (SLOT_OCCUPIED)
+    size_t tombstones;      //  deleted slots (SLOT_TOMBSTONE)
+    HtValueFree free_value; //  may be NULL
 };
 
-/*
-Maximalni load faktor 0.7, drzeny jako zlomek, aby se prah pocital
-celociselne a nezatahoval float do prekladace.
-*/
+/* Max load factor 0.7, kept as a fraction so the threshold stays integer
+ * arithmetic and no float enters the translator. */
 #define HT_LOAD_NUM 7
 #define HT_LOAD_DEN 10
 
-/*
-Kapacity tabulky. Kazda je prvni prvocislo vetsi nez dvojnasobek te
-predchozi. Prvocislo nam nezarucuje uplnost sondy, protoze linearni
-sondovani s krokem 1 projde vsechny sloty pri libovolne kapacite. Jde o to,
-ze hash % capacity s prvocislem bere v uvahu cele 32bitove slovo. Pri
-mocnine dvojky by zbyly jen spodni bity. FNV-1a ma slusnou lavinu, takze je
-to pojistka, ktera nic nestoji.
-
-Posledni prvek je strop, na ktery program v IFJ26 v praxi nedosahne.
-*/
+/* Table capacities. Each is the first prime above twice the previous one. A
+ * prime does not make the probe complete - linear probing with step 1 walks
+ * every slot at any capacity. The point is that hash % capacity with a prime
+ * takes the whole 32-bit word into account, where a power of two would leave
+ * only the low bits. FNV-1a avalanches decently, so this is insurance that
+ * costs nothing.
+ * The last entry is a ceiling an IFJ26 program will not reach in practice. */
 static const size_t ht_primes[] = {13,   29,   59,   127,   257,   521,  1049,
                                    2099, 4201, 8419, 16843, 33703, 67409};
 
 #define HT_PRIME_COUNT (sizeof ht_primes / sizeof ht_primes[0])
 
-/*
-Najde prvni kapacitu z tabulky, ktera je vetsi nez `capacity`. Za stropem
-vrati 0 a ht_insert to prevede na HT_ERR_INTERNAL. Assert jsem nepouzil,
-protoze s NDEBUG zmizi a pak by nic nezabranilo tomu, aby se nula dal
-pouzivala jako delitel.
-*/
+/* First capacity in the table above `capacity`, 0 past the ceiling, which
+ * ht_insert turns into HT_ERR_INTERNAL. Deliberately not an assert: with
+ * NDEBUG it would vanish and nothing would then stop the zero from being
+ * used as a divisor. */
 static size_t next_prime(size_t capacity)
 {
     for (size_t i = 0; i < HT_PRIME_COUNT; i++)
@@ -78,15 +69,11 @@ static size_t next_prime(size_t capacity)
 
 #define HT_NO_INDEX SIZE_MAX
 
-/*
-Jak sonda skoncila.
-
-PROBE_FOUND      index ukazuje na slot, ve kterem klic lezi
-PROBE_EMPTY      klic v tabulce neni, index je prazdny slot, na kterem se
-                 sonda zastavila
-PROBE_EXHAUSTED  klic v tabulce neni a sonda prosla vsech capacity slotu,
-                 index je HT_NO_INDEX
-*/
+/* How a probe ended.
+ *   PROBE_FOUND      index is the slot the key sits in
+ *   PROBE_EMPTY      key absent, index is the empty slot the probe stopped on
+ *   PROBE_EXHAUSTED  key absent and all capacity slots were walked, index is
+ *                    HT_NO_INDEX */
 typedef enum ProbeEnd
 {
     PROBE_FOUND,
@@ -98,19 +85,16 @@ typedef struct Probe
 {
     ProbeEnd end;
     size_t index;
-    /* prvni nahrobek, ktery sonda minula, jinak HT_NO_INDEX */
+    /* first tombstone the probe passed, else HT_NO_INDEX */
     size_t first_tombstone;
 } Probe;
 
-/*
-Jedina sondovaci smycka, kterou vola hledani, vkladani i mazani. Vraci
-indexy, ne ukazatele, takze staci const Hashtable*. Volajici s nekonstantni
-tabulkou pak sahne indexem do sveho pole.
-
-Sonda se zastavi jen na prazdnem slotu nebo na nalezenem klici. Nahrobek
-preskoci vzdy. strcmp se vola jen u SLOT_OCCUPIED, protoze key u prazdneho
-slotu nebo nahrobku nesmime cist.
-*/
+/* The one probing loop, shared by lookup, insert and delete. Returns indexes
+ * rather than pointers, so a const Hashtable* is enough and a caller holding
+ * a non-const table reaches into its own array by index.
+ * The probe stops only on an empty slot or on the key itself, a tombstone is
+ * always skipped. strcmp runs for SLOT_OCCUPIED only - key must not be read
+ * on an empty slot or a tombstone. */
 static Probe ht_probe(const Hashtable* table, const char* key)
 {
     Probe probe = {PROBE_EXHAUSTED, HT_NO_INDEX, HT_NO_INDEX};
@@ -153,15 +137,12 @@ static Probe ht_probe(const Hashtable* table, const char* key)
     return probe;
 }
 
-/*
-Vlozi klic a hodnotu do cerstveho pole, kde jsou jen prazdne sloty. Bez
-kontroly duplicit, prahu i nahrobku: klice pochazeji z predchozi tabulky,
-takze uz jsou unikatni. Nesmi to delat ht_insert, protoze ta by znovu
-kontrolovala prah a rekurzivne rostla uprostred rustu.
-
-Smycka skonci vzdy: ht_rehash ji vola jen s kapacitou vetsi nez count,
-takze aspon jeden prazdny slot existuje.
-*/
+/* Puts key and value into a fresh array that holds nothing but empty slots.
+ * No duplicate, threshold or tombstone handling: the keys come from the
+ * previous table, so they are unique already. ht_insert must not do this job,
+ * it would re-check the threshold and grow recursively mid-growth.
+ * The loop always ends: ht_rehash only calls it with a capacity above count,
+ * so at least one empty slot exists. */
 static void ht_insert_fresh(Slot* slots, size_t capacity, const char* key,
                             void* value)
 {
@@ -180,16 +161,13 @@ static void ht_insert_fresh(Slot* slots, size_t capacity, const char* key,
     slots[i].state = SLOT_OCCUPIED;
 }
 
-/*
-Presune zive polozky do noveho pole o `new_capacity` slotech. Stejna funkce
-slouzi k rustu (vetsi kapacita) i k vycisteni nahrobku (stejna kapacita).
-
-Nove pole se alokuje drive, nez se uvolni stare. Kdyz calloc selze, vrati
-se false a tabulka zustane presne v puvodnim stavu.
-
-Kopiruji se jen sloty. Ulozeny void* se prenasi jako ukazatel, takze data,
-na ktera ukazuje, zustavaji na svem miste.
-*/
+/* Moves the live entries into a new array of `new_capacity` slots. The same
+ * function serves growth (bigger capacity) and clearing out the tombstones
+ * (same capacity).
+ * The new array is allocated before the old one is freed, so a failed calloc
+ * returns false and leaves the table exactly as it was.
+ * Only slots are copied. A stored void* travels as a pointer, so the data it
+ * points at stays where it is. */
 static bool ht_rehash(Hashtable* table, size_t new_capacity)
 {
     Slot* new_slots = calloc(new_capacity, sizeof *new_slots);
@@ -211,7 +189,7 @@ static bool ht_rehash(Hashtable* table, size_t new_capacity)
     table->slots = new_slots;
     table->capacity = new_capacity;
     table->tombstones = 0;
-    /* count se nemeni: presunuly se vsechny zive polozky a nic jineho. */
+    /* count is unchanged: every live entry moved and nothing else did. */
 
     return true;
 }
@@ -260,7 +238,7 @@ void ht_free(Hashtable* table)
     free(table);
 }
 
-/* Prekrocilo by `used` obsazenych slotu prah pri kapacite `capacity`? */
+/* Is `used` slots at capacity `capacity` already past the threshold? */
 static bool over_load_factor(size_t used, size_t capacity)
 {
     return used * HT_LOAD_DEN > capacity * HT_LOAD_NUM;
@@ -270,53 +248,52 @@ HtResult ht_insert(Hashtable* table, const char* key, void* value)
 {
     Probe probe = ht_probe(table, key);
 
-    /* Duplicita: ulozena hodnota zustava, `value` dal vlastni volajici
-       a tabulka ji neuvolnuje. Odmitnute vkladani tabulku nezvetsuje,
-       proto se tohle testuje pred prahem. */
+    /* Duplicate: the stored value stays, `value` is still the caller's and
+     * the table does not free it. A refused insert does not make the table
+     * any bigger, which is why this comes before the threshold. */
     if (probe.end == PROBE_FOUND)
     {
         return HT_DUPLICATE;
     }
 
-    /* Do prahu se zapocitavaji i nahrobky, protoze sondu prodluzuji
-       stejne jako zive polozky. */
+    /* Tombstones count towards the threshold too, they lengthen a probe
+     * just as live entries do. */
     if (over_load_factor(table->count + table->tombstones + 1, table->capacity))
     {
         size_t new_capacity = table->capacity;
 
-        /* Kdyz prah prekracuji uz samotne zive polozky, je potreba rust.
-           Jinak ho prekracuji nahrobky a staci prerovnat na stejne
-           kapacite. */
+        /* Past the threshold on live entries alone means real growth is
+         * needed. Otherwise it is the tombstones doing it and a rehash at
+         * the same capacity is enough. */
         if (over_load_factor(table->count + 1, table->capacity))
         {
             new_capacity = next_prime(table->capacity);
             if (new_capacity == 0)
             {
-                return HT_ERR_INTERNAL; /* strop tabulky prvocisel */
+                return HT_ERR_INTERNAL; /* ceiling of the prime table */
             }
         }
 
         if (!ht_rehash(table, new_capacity))
         {
-            return HT_ERR_INTERNAL; /* tabulka zustala beze zmeny */
+            return HT_ERR_INTERNAL; /* table left unchanged */
         }
 
-        /* Po prerovnani jsou indexy z prvni sondy neplatne. */
+        /* The indexes from the first probe are stale after a rehash. */
         probe = ht_probe(table, key);
     }
 
-    /* Pri dodrzenem load faktoru nedosazitelne. Kdyz k tomu dojde,
-       je porusena invarianta tabulky. */
+    /* Unreachable while the load factor holds; getting here means the
+     * table's invariant is broken. */
     if (probe.end == PROBE_EXHAUSTED)
     {
         return HT_ERR_INTERNAL;
     }
 
-    /* PROBE_EMPTY: sonda dosla na prazdny slot, takze klic v retezci
-       urcite neni. Teprve ted je bezpecne recyklovat prvni nahrobek,
-       ktery sonda minula. Kdybychom do nej zapsali hned, jak jsme ho
-       videli, mohl by tentyz klic lezet dal v retezci a ulozil by se
-       podruhe. */
+    /* PROBE_EMPTY: the probe reached an empty slot, so the key is certainly
+     * not in the chain. Only now is it safe to recycle the first tombstone
+     * the probe passed. Writing into it the moment it was seen could store
+     * the same key twice, since it might sit further along the chain. */
     Slot* slot;
     if (probe.first_tombstone != HT_NO_INDEX)
     {
@@ -351,7 +328,7 @@ bool ht_delete(Hashtable* table, const char* key)
 {
     Probe probe = ht_probe(table, key);
 
-    /* Klic chybi: tabulka ani citace se nemeni. */
+    /* Key absent: neither the table nor the counters change. */
     if (probe.end != PROBE_FOUND)
     {
         return false;
@@ -364,13 +341,13 @@ bool ht_delete(Hashtable* table, const char* key)
         table->free_value(slot->value);
     }
 
-    /* Vzdy nahrobek, nikdy SLOT_EMPTY. Prazdny slot zastavuje sondu,
-       takze uprostred retezce by se klice za nim staly nedosazitelnymi. */
+    /* Always a tombstone, never SLOT_EMPTY. An empty slot stops a probe, so
+     * mid-chain it would make the keys behind it unreachable. */
     slot->state = SLOT_TOMBSTONE;
 
-    /* Sonda key ani value u nahrobku necte. Vynulovanim jen zajistime,
-       ze pripadny budouci kod spadne na NULL, misto aby pouzil uvolnenou
-       pamet. value se nuluje az po free_value. */
+    /* A probe reads neither key nor value on a tombstone. Clearing them just
+     * means future code would trip over NULL instead of using freed memory.
+     * value is cleared only after free_value has run. */
     slot->key = NULL;
     slot->value = NULL;
 
@@ -390,19 +367,15 @@ size_t ht_capacity(const Hashtable* table)
     return table->capacity;
 }
 
-/*
-FNV-1a, 32 bit: offset basis 2166136261, prvocislo 16777619. Zvolena kvuli
-tomu, jake klice tabulka dostava - identifikatory, tedy kratke retezce. Na
-bajt pripada jeden XOR a jedno nasobeni, nepotrebuje zadne tabulky ani stav
-mezi volanimi. XOR pred nasobenim ji odlisuje od FNV-1 a dava lepsi rozptyl
-prave na kratkych klicich.
-
-Bajty se ctou jako unsigned char, aby se u hodnot nad 0x7F nerozsirilo
-znamenko - retezcove literaly mohou nest UTF-8. Preteceni pri nasobeni je
-u uint32_t definovane zabaleni, ne nedefinovane chovani.
-
-Vraci hash pred redukci modulo kapacitu; tu dela volajici (viz hashtable.h).
-*/
+/* FNV-1a, 32 bit: offset basis 2166136261, prime 16777619. Chosen for the
+ * keys this table gets - identifiers, so short strings. One XOR and one
+ * multiply per byte, no tables and no state between calls. The XOR before the
+ * multiply is what sets it apart from FNV-1 and spreads short keys better.
+ * Bytes are read as unsigned char so that values above 0x7F do not
+ * sign-extend - string literals may carry UTF-8. Overflow on the multiply is
+ * defined wraparound for uint32_t, not undefined behaviour.
+ * Returns the hash before the reduction modulo the capacity; that is the
+ * caller's job (see hashtable.h). */
 uint32_t ht_hash(const char* key)
 {
     uint32_t hash = 2166136261u;
@@ -438,8 +411,8 @@ bool ht_next(const Hashtable* table, size_t* cursor, const char** key,
         }
     }
 
-    /* Konec: kurzor zustane na capacity, takze dalsi volani hned
-     * vrati false a pole se znovu neprochazi. */
+    /* Done. The cursor parks on capacity, so the next call returns false
+     * right away instead of walking the array a second time. */
     *cursor = table->capacity;
     return false;
 }
