@@ -78,8 +78,10 @@ struct Node
 {
     NodeKind kind;
     Pos pos;
-    /* Type of an expression node as resolved by semantic analysis, TY_UNKNOWN
-     * until then; codegen picks instructions by it. Unused for other kinds. */
+    /* Type of an expression node (N_INT_LIT .. N_CAST) as resolved by semantic
+     * analysis, TY_UNKNOWN until then; codegen picks instructions by it. Only
+     * expression nodes carry a type, statements and top-level nodes always
+     * stay TY_UNKNOWN, so never read it on those kinds. */
     Type type;
     Node* next;
 
