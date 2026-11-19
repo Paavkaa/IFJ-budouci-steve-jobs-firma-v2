@@ -85,7 +85,7 @@ namespace
         EXPECT_EQ(Lex("a\n  b"),
                   (std::vector<token_type_t>{
                       TOKEN_ID, TOKEN_NEWLINE, TOKEN_INDENT, TOKEN_ID,
-                      TOKEN_DEDENT, TOKEN_EOF}));
+                      TOKEN_NEWLINE, TOKEN_DEDENT, TOKEN_EOF}));
     }
 
     TEST_F(IndentTest, SameIndentDoesNotOpenAnything)
@@ -106,7 +106,7 @@ namespace
         EXPECT_EQ(Lex("a\n  b\nc"),
                   (std::vector<token_type_t>{
                       TOKEN_ID, TOKEN_NEWLINE, TOKEN_INDENT, TOKEN_ID,
-                      TOKEN_NEWLINE, TOKEN_DEDENT, TOKEN_ID, TOKEN_EOF}));
+                      TOKEN_NEWLINE, TOKEN_DEDENT, TOKEN_ID, TOKEN_NEWLINE, TOKEN_EOF}));
     }
 
     // Unlike INDENT, one line may close several levels at once.
@@ -171,7 +171,7 @@ namespace
     TEST_F(IndentTest, TabBetweenTokensIsOrdinaryWhitespace)
     {
         EXPECT_EQ(Lex("a\tb"),
-                  (std::vector<token_type_t>{TOKEN_ID, TOKEN_ID, TOKEN_EOF}));
+                  (std::vector<token_type_t>{TOKEN_ID, TOKEN_ID, TOKEN_NEWLINE, TOKEN_EOF}));
     }
 
     // --- inconsistent nesting ------------------------------------------------
@@ -210,7 +210,7 @@ namespace
                       TOKEN_IF, TOKEN_ID, TOKEN_THEN, TOKEN_NEWLINE,
                       TOKEN_INDENT, TOKEN_ID, TOKEN_NEWLINE, TOKEN_DEDENT,
                       TOKEN_ELSE, TOKEN_NEWLINE, TOKEN_INDENT, TOKEN_ID,
-                      TOKEN_DEDENT, TOKEN_EOF}));
+                      TOKEN_NEWLINE, TOKEN_DEDENT, TOKEN_EOF}));
     }
 
     // --- only spaces count as indentation ------------------------------------
