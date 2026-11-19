@@ -61,7 +61,7 @@ never infers a type itself (#57): an arithmetic operator picks its
 instruction by the type semantic analysis stored in its node (Node.type),
 e.g. DIVS for Double and IDIV for Int, and a node still TY_UNKNOWN is an
 internal error. Int division needs a correction after IDIV (#58), see
-gen_int_div.
+gen_int_div, and + on String is CONCAT (#60).
 
 Control flow (#55): every if gets a number n unique in the whole program
 (labels share one namespace, Spec 7.4.8, p.24) and the labels %if<n>_else
@@ -96,7 +96,8 @@ safe even inside a loop because every call creates a new TF. The result
 ends in TF@%r and is pushed only when the caller uses it. TF stays free
 until the next call creates its own, so nothing can overwrite it meanwhile.
 A built-in that needs labels takes a number from the same counter as if and
-while.
+while. print (#61) and toStr (#63) take Any and choose their code by the
+type semantic analysis resolved for the argument.
 */
 
 #include "codegen.h"
@@ -226,7 +227,6 @@ static bool is_statement(const Node* node)
     {
     case N_VAR_DEF:
     case N_ASSIGN:
-    case N_CALL_STMT:
     case N_EXPR_STMT:
     case N_RETURN_STMT:
     case N_IF_STMT:
@@ -479,27 +479,98 @@ static void builtin_chr(Gen* g)
     emit(g, "INT2CHAR TF@%%r TF@%%p1");
 }
 
-/* A built-in function: its code computes TF@%r from TF@%p1..TF@%p<params> */
+/* print(value) (Spec 4, p.8): WRITE prints Int, Double (as %a, unlike
+ * toStr), String and Boolean the way IFJ26 wants, and the value () of Unit,
+ * nil in the target code, is printed as "()". The argument has been
+ * evaluated anyway, so its side effects happen. print itself returns (). */
+static void builtin_print(Gen* g, Type arg)
+{
+    emit(g, "WRITE %s", arg == TY_UNIT ? "string@()" : "TF@%p1");
+    emit(g, "MOVE TF@%%r nil@nil");
+}
+
+/* toStr(value) (Spec 4, p.9): the text print would write, except that a
+ * Double goes through FLOAT2STR (%.2f for a nonzero fraction) instead of the
+ * %a of WRITE. Boolean has no conversion instruction, so "true" or "false"
+ * is chosen by a jump (Spec 5.2, p.10); () of Unit is "()". */
+static void builtin_to_str(Gen* g, Type arg)
+{
+    switch (arg)
+    {
+    case TY_INT:
+        emit(g, "INT2STR TF@%%r TF@%%p1");
+        break;
+    case TY_DOUBLE:
+        emit(g, "FLOAT2STR TF@%%r TF@%%p1");
+        break;
+    case TY_BOOL:
+    {
+        unsigned n = ++g->label_count;
+        emit(g, "MOVE TF@%%r string@false");
+        emit(g, "JUMPIFEQ %%tostr%u_end TF@%%p1 bool@false", n);
+        emit(g, "MOVE TF@%%r string@true");
+        emit(g, "LABEL %%tostr%u_end", n);
+        break;
+    }
+    case TY_UNIT:
+        emit(g, "MOVE TF@%%r string@()");
+        break;
+    default:
+        /* TY_STRING is already its own representation */
+        emit(g, "MOVE TF@%%r TF@%%p1");
+        break;
+    }
+}
+
+/* toInt(value) (Spec 4, p.9): FLOAT2INT cuts off the fraction exactly as
+ * required. */
+static void builtin_to_int(Gen* g)
+{
+    emit(g, "FLOAT2INT TF@%%r TF@%%p1");
+}
+
+/* A built-in function: its code computes TF@%r from TF@%p1..TF@%p<params>.
+ * A built-in taking Any has a typed_body instead of body, which gets the
+ * type semantic analysis resolved for its single argument. */
 typedef struct
 {
     const char* name;
     unsigned params;
     void (*body)(Gen* g);
+    void (*typed_body)(Gen* g, Type arg);
 } Builtin;
 
 static const Builtin builtins[] = {
-    {"readLine", 0, builtin_read_line},
-    {"readInt", 0, builtin_read_int},
-    {"readDouble", 0, builtin_read_double},
-    {"strLength", 1, builtin_str_length},
-    {"subStr", 3, builtin_sub_str},
-    {"ord", 2, builtin_ord},
-    {"chr", 1, builtin_chr},
+    {"print", 1, NULL, builtin_print},
+    {"readLine", 0, builtin_read_line, NULL},
+    {"readInt", 0, builtin_read_int, NULL},
+    {"readDouble", 0, builtin_read_double, NULL},
+    {"strLength", 1, builtin_str_length, NULL},
+    {"subStr", 3, builtin_sub_str, NULL},
+    {"ord", 2, builtin_ord, NULL},
+    {"chr", 1, builtin_chr, NULL},
+    {"toStr", 1, NULL, builtin_to_str},
+    {"toInt", 1, builtin_to_int, NULL},
 };
+
+/* Returns the first argument of a call across all its argument lists, NULL
+ * for a call without arguments. */
+static const Node* first_arg(const List* arg_lists)
+{
+    for (const Node* list = arg_lists->head; list != NULL; list = list->next)
+    {
+        if (list->arg_list.args.head != NULL)
+        {
+            return list->arg_list.args.head;
+        }
+    }
+    return NULL;
+}
 
 /* Generates a call of a built-in function inline, see the top of the file.
  * With want_value the result is left on the data stack. False for an unknown
- * name or a wrong argument count (semantic analysis rejects both). */
+ * name or a wrong argument count (semantic analysis rejects both), or an
+ * argument of a typed built-in without a resolved type. */
 static bool gen_builtin(Gen* g, const Node* call, const char* name,
                         const List* arg_lists, bool want_value)
 {
@@ -522,12 +593,24 @@ static bool gen_builtin(Gen* g, const Node* call, const char* name,
                 name, call->pos.line, call->pos.col);
         return false;
     }
+    const Node* arg = builtin->typed_body != NULL ? first_arg(arg_lists) : NULL;
+    if (arg != NULL && arg->type == TY_UNKNOWN)
+    {
+        return unsupported(arg);
+    }
     if (!gen_args(g, arg_lists, count))
     {
         return false;
     }
     emit(g, "DEFVAR TF@%%r");
-    builtin->body(g);
+    if (builtin->typed_body != NULL)
+    {
+        builtin->typed_body(g, arg->type);
+    }
+    else
+    {
+        builtin->body(g);
+    }
     if (want_value)
     {
         emit(g, "PUSHS TF@%%r");
@@ -664,6 +747,17 @@ static bool gen_arithmetic(Gen* g, const Node* expr)
     }
 }
 
+/* Concatenates the two strings on the data stack. CONCAT has no stack form
+ * (Spec 7.4.5, p.23), so the operands go through GF@%lhs/GF@%rhs as in
+ * gen_non_strict and the result back onto the stack. */
+static void gen_concat(Gen* g)
+{
+    emit(g, "POPS GF@%%rhs");
+    emit(g, "POPS GF@%%lhs");
+    emit(g, "CONCAT GF@%%tmp GF@%%lhs GF@%%rhs");
+    emit(g, "PUSHS GF@%%tmp");
+}
+
 /* Generates unary minus as multiplication by -1: IFJcode26 has no negation,
  * and unlike 0 - x it keeps the sign of -(0.0). False for another operator
  * or a type that is not a number. */
@@ -695,6 +789,14 @@ static bool gen_binary(Gen* g, const Node* expr)
     switch (expr->bin_op.op)
     {
     case TOKEN_PLUS:
+        if (expr->type == TY_STRING)
+        {
+            /* Both operands are strings, semantic analysis rejects a mix
+             * (error 6) */
+            gen_concat(g);
+            return true;
+        }
+        return gen_arithmetic(g, expr);
     case TOKEN_MINUS:
     case TOKEN_MUL:
     case TOKEN_DIV:
@@ -928,9 +1030,6 @@ static bool gen_stmt(Gen* g, const Node* stmt)
     }
     case N_EXPR_STMT:
         return gen_discard(g, stmt->expr_stmt.expr);
-    case N_CALL_STMT:
-        return gen_call(g, stmt, stmt->call_stmt.name,
-                        &stmt->call_stmt.arg_lists, false);
     case N_RETURN_STMT:
         return gen_return(g, stmt);
     case N_IF_STMT:
@@ -1010,11 +1109,6 @@ static bool gen_body(Gen* g, const Node* body)
         else if (stmt->kind == N_EXPR_STMT)
         {
             ok = gen_result(g, stmt->expr_stmt.expr);
-        }
-        else if (stmt->kind == N_CALL_STMT)
-        {
-            ok = gen_call(g, stmt, stmt->call_stmt.name,
-                          &stmt->call_stmt.arg_lists, !g->returns_unit);
         }
         else if (is_statement(stmt))
         {
