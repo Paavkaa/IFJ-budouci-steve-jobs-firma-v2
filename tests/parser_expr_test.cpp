@@ -77,9 +77,9 @@ TEST(PrecedenceCore, RejectsUnclosedParen) {
     EXPECT_EQ(StatusOf("(a + b\n"), 2);
 }
 
-// [$, )] je prazdna: zaviraci zavorka bez oteviraci
+// Zaviraci zavorka bez oteviraci je pro lexer chybna struktura lexemu
 TEST(PrecedenceCore, RejectsStrayClosingParen) {
-    EXPECT_EQ(StatusOf(")\n"), 2);
+    EXPECT_EQ(StatusOf(")\n"), 1);
 }
 
 // [i, i] je prazdna: dva operandy vedle sebe nejsou vyraz
@@ -118,9 +118,14 @@ TEST(PrecedenceCore, RejectsUnaryPlus) {
     EXPECT_EQ(StatusOf("+a\n"), 2);
 }
 
-// Handle '( )' nema pravidlo
-TEST(PrecedenceCore, RejectsEmptyParens) {
-    EXPECT_EQ(StatusOf("()\n"), 2);
+// '()' je literal hodnoty Unit: bunka [(, )] je '=', handle
+// '( )' ma pravidlo 17 a vznikne uzel N_IDENT se jmenem UNIT_LITERAL_NAME
+TEST(ExprAst, EmptyParensAreTheUnitLiteral) {
+    const ParsedExpr parsed("()\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+    ASSERT_EQ(parsed.root()->kind, N_IDENT);
+    EXPECT_STREQ(parsed.root()->ident.name, UNIT_LITERAL_NAME);
 }
 
 // Handle 'E +' nema pravidlo
