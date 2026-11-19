@@ -35,6 +35,13 @@ Chosen implementation, documented in detail in hashtable.c:
     HT_ERR_INTERNAL instead of looping forever
 */
 
+/*
+Preconditions shared by the whole interface, none of them checked at run
+time: every function taking a Hashtable* needs it non-NULL, the single
+exception being ht_free, which accepts NULL and does nothing; every key must
+be non-NULL and NUL-terminated, in ht_hash too.
+*/
+
 typedef struct Hashtable Hashtable;
 
 /* Frees one stored value. The table calls it on ht_free and ht_delete. */
@@ -70,8 +77,14 @@ pointer points at keeps its address.
 */
 HtResult ht_insert(Hashtable* table, const char* key, void* value);
 
-/* Returns the value stored under key, NULL if the key is not there. The
- * probe must continue through tombstones, it stops only on an empty slot. */
+/*
+Returns the value stored under key, NULL if the key is not there. The probe
+must continue through tombstones, it stops only on an empty slot.
+
+A stored value may itself be NULL, but then the result does not tell "no such
+key" apart from "key is there, holding NULL". A caller that needs to
+distinguish the two must not store NULL in the first place.
+*/
 void* ht_lookup(const Hashtable* table, const char* key);
 
 /*
@@ -92,5 +105,47 @@ interface so the tests can build keys that land in one bucket without
 knowing the chosen function.
 */
 uint32_t ht_hash(const char* key);
+
+/*
+   Returns the table's entries one at a time.
+
+   Usage:
+       size_t cursor = 0;
+       const char* key;
+       void* value;
+       while (ht_next(table, &cursor, &key, &value)) {
+           ...
+       }
+
+   The cursor starts at 0. The caller must not modify it, only pass it
+   back. Returns false when no entries remain; further calls with the
+   same cursor keep returning false.
+
+   key and value may be NULL if the caller does not need that part.
+
+   The order of entries is unspecified. It does not follow insertion
+   order and changes after the table grows.
+
+   Precondition: nothing may be inserted between calls. ht_insert may
+   rehash the table, and since the cursor is an index into the slots,
+   it would then point somewhere meaningless. Entries would be visited
+   twice or skipped, with no way to tell. Inserting without growth is
+   not safe either: whether the new entry is visited depends on where
+   it lands.
+
+   Calling ht_delete between calls is allowed, including for the entry
+   just returned: deleting only turns the slot into a tombstone and
+   moves nothing, so the cursor keeps pointing where it should.
+
+   What a delete does invalidate is the value it just handed out. When
+   the table owns its values (free_value != NULL), ht_delete frees the
+   deleted one, so a `value` from an earlier ht_next turns into a
+   dangling pointer the moment that key goes away - reading it
+   afterwards is undefined behaviour. Use it, or copy what it points
+   at, before the delete. The key survives either way, the table never
+   owns it.
+*/
+bool ht_next(const Hashtable* table, size_t* cursor, const char** key,
+             void** value);
 
 #endif // IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_HASHTABLE_H

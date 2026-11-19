@@ -23,7 +23,7 @@ typedef enum SlotState
 typedef struct Slot
 {
     const char* key; /* nevlastneny, tabulka ho nekopiruje ani neuvolnuje */
-    void* value; /* vlastneny, pokud je free_value != NULL */
+    void* value;     /* vlastneny, pokud je free_value != NULL */
     SlotState state;
 } Slot;
 
@@ -31,10 +31,17 @@ struct Hashtable
 {
     Slot* slots; /* vlastni alokace: pri rustu se vymeni jen toto pole */
     size_t capacity;
-    size_t count; /* zive polozky (SLOT_OCCUPIED) */
-    size_t tombstones; /* nahrobky (SLOT_TOMBSTONE) */
+    size_t count;           /* zive polozky (SLOT_OCCUPIED) */
+    size_t tombstones;      /* nahrobky (SLOT_TOMBSTONE) */
     HtValueFree free_value; /* smi byt NULL */
 };
+
+/*
+Maximalni load faktor 0.7, drzeny jako zlomek, aby se prah pocital
+celociselne a nezatahoval float do prekladace.
+*/
+#define HT_LOAD_NUM 7
+#define HT_LOAD_DEN 10
 
 /*
 Kapacity tabulky. Kazda je prvni prvocislo vetsi nez dvojnasobek te
@@ -46,10 +53,8 @@ to pojistka, ktera nic nestoji.
 
 Posledni prvek je strop, na ktery program v IFJ26 v praxi nedosahne.
 */
-static const size_t ht_primes[] = {
-    13, 29, 59, 127, 257, 521, 1049, 2099,
-    4201, 8419, 16843, 33703, 67409
-};
+static const size_t ht_primes[] = {13,   29,   59,   127,   257,   521,  1049,
+                                   2099, 4201, 8419, 16843, 33703, 67409};
 
 #define HT_PRIME_COUNT (sizeof ht_primes / sizeof ht_primes[0])
 
@@ -157,18 +162,20 @@ kontrolovala prah a rekurzivne rostla uprostred rustu.
 Smycka skonci vzdy: ht_rehash ji vola jen s kapacitou vetsi nez count,
 takze aspon jeden prazdny slot existuje.
 */
-static void ht_insert_fresh(Slot* slots, size_t capacity,
-                            const char* key, void* value)
+static void ht_insert_fresh(Slot* slots, size_t capacity, const char* key,
+                            void* value)
 {
     size_t i = ht_hash(key) % capacity;
 
-    while (slots[i].state != SLOT_EMPTY) {
-        if (++i == capacity) {
+    while (slots[i].state != SLOT_EMPTY)
+    {
+        if (++i == capacity)
+        {
             i = 0;
         }
     }
 
-    slots[i].key   = key;
+    slots[i].key = key;
     slots[i].value = value;
     slots[i].state = SLOT_OCCUPIED;
 }
@@ -186,20 +193,23 @@ na ktera ukazuje, zustavaji na svem miste.
 static bool ht_rehash(Hashtable* table, size_t new_capacity)
 {
     Slot* new_slots = calloc(new_capacity, sizeof *new_slots);
-    if (new_slots == NULL) {
+    if (new_slots == NULL)
+    {
         return false;
     }
 
-    for (size_t i = 0; i < table->capacity; i++) {
+    for (size_t i = 0; i < table->capacity; i++)
+    {
         const Slot* old = &table->slots[i];
-        if (old->state == SLOT_OCCUPIED) {
+        if (old->state == SLOT_OCCUPIED)
+        {
             ht_insert_fresh(new_slots, new_capacity, old->key, old->value);
         }
     }
 
     free(table->slots);
-    table->slots      = new_slots;
-    table->capacity   = new_capacity;
+    table->slots = new_slots;
+    table->capacity = new_capacity;
     table->tombstones = 0;
     /* count se nemeni: presunuly se vsechny zive polozky a nic jineho. */
 
@@ -250,6 +260,12 @@ void ht_free(Hashtable* table)
     free(table);
 }
 
+/* Prekrocilo by `used` obsazenych slotu prah pri kapacite `capacity`? */
+static bool over_load_factor(size_t used, size_t capacity)
+{
+    return used * HT_LOAD_DEN > capacity * HT_LOAD_NUM;
+}
+
 HtResult ht_insert(Hashtable* table, const char* key, void* value)
 {
     Probe probe = ht_probe(table, key);
@@ -257,26 +273,31 @@ HtResult ht_insert(Hashtable* table, const char* key, void* value)
     /* Duplicita: ulozena hodnota zustava, `value` dal vlastni volajici
        a tabulka ji neuvolnuje. Odmitnute vkladani tabulku nezvetsuje,
        proto se tohle testuje pred prahem. */
-    if (probe.end == PROBE_FOUND) {
+    if (probe.end == PROBE_FOUND)
+    {
         return HT_DUPLICATE;
     }
 
-    /* Prah load faktoru 0.7, pocitany celociselne. Zapocitavaji se
-       i nahrobky, protoze sondu prodluzuji stejne jako zive polozky. */
-    if ((table->count + table->tombstones + 1) * 10 > table->capacity * 7) {
+    /* Do prahu se zapocitavaji i nahrobky, protoze sondu prodluzuji
+       stejne jako zive polozky. */
+    if (over_load_factor(table->count + table->tombstones + 1, table->capacity))
+    {
         size_t new_capacity = table->capacity;
 
         /* Kdyz prah prekracuji uz samotne zive polozky, je potreba rust.
            Jinak ho prekracuji nahrobky a staci prerovnat na stejne
            kapacite. */
-        if ((table->count + 1) * 10 > table->capacity * 7) {
+        if (over_load_factor(table->count + 1, table->capacity))
+        {
             new_capacity = next_prime(table->capacity);
-            if (new_capacity == 0) {
+            if (new_capacity == 0)
+            {
                 return HT_ERR_INTERNAL; /* strop tabulky prvocisel */
             }
         }
 
-        if (!ht_rehash(table, new_capacity)) {
+        if (!ht_rehash(table, new_capacity))
+        {
             return HT_ERR_INTERNAL; /* tabulka zustala beze zmeny */
         }
 
@@ -286,7 +307,8 @@ HtResult ht_insert(Hashtable* table, const char* key, void* value)
 
     /* Pri dodrzenem load faktoru nedosazitelne. Kdyz k tomu dojde,
        je porusena invarianta tabulky. */
-    if (probe.end == PROBE_EXHAUSTED) {
+    if (probe.end == PROBE_EXHAUSTED)
+    {
         return HT_ERR_INTERNAL;
     }
 
@@ -296,14 +318,17 @@ HtResult ht_insert(Hashtable* table, const char* key, void* value)
        videli, mohl by tentyz klic lezet dal v retezci a ulozil by se
        podruhe. */
     Slot* slot;
-    if (probe.first_tombstone != HT_NO_INDEX) {
+    if (probe.first_tombstone != HT_NO_INDEX)
+    {
         slot = &table->slots[probe.first_tombstone];
         table->tombstones--;
-    } else {
+    }
+    else
+    {
         slot = &table->slots[probe.index];
     }
 
-    slot->key   = key;
+    slot->key = key;
     slot->value = value;
     slot->state = SLOT_OCCUPIED;
     table->count++;
@@ -311,16 +336,12 @@ HtResult ht_insert(Hashtable* table, const char* key, void* value)
     return HT_OK;
 }
 
-/*
-Tabulka hodnotu NULL nezakazuje, ale ht_lookup pak nerozlisi "klic chybi"
-od "klic je tam s hodnotou NULL". Kdo to potrebuje rozlisit, nesmi NULL
-ukladat (viz hashtable.h).
-*/
 void* ht_lookup(const Hashtable* table, const char* key)
 {
     Probe probe = ht_probe(table, key);
 
-    if (probe.end != PROBE_FOUND) {
+    if (probe.end != PROBE_FOUND)
+    {
         return NULL;
     }
     return table->slots[probe.index].value;
@@ -331,13 +352,15 @@ bool ht_delete(Hashtable* table, const char* key)
     Probe probe = ht_probe(table, key);
 
     /* Klic chybi: tabulka ani citace se nemeni. */
-    if (probe.end != PROBE_FOUND) {
+    if (probe.end != PROBE_FOUND)
+    {
         return false;
     }
 
     Slot* slot = &table->slots[probe.index];
 
-    if (table->free_value != NULL) {
+    if (table->free_value != NULL)
+    {
         table->free_value(slot->value);
     }
 
@@ -348,7 +371,7 @@ bool ht_delete(Hashtable* table, const char* key)
     /* Sonda key ani value u nahrobku necte. Vynulovanim jen zajistime,
        ze pripadny budouci kod spadne na NULL, misto aby pouzil uvolnenou
        pamet. value se nuluje az po free_value. */
-    slot->key   = NULL;
+    slot->key = NULL;
     slot->value = NULL;
 
     table->count--;
@@ -391,4 +414,32 @@ uint32_t ht_hash(const char* key)
     }
 
     return hash;
+}
+
+bool ht_next(const Hashtable* table, size_t* cursor, const char** key,
+             void** value)
+{
+    for (size_t i = *cursor; i < table->capacity; i++)
+    {
+        const Slot* slot = &table->slots[i];
+
+        if (slot->state == SLOT_OCCUPIED)
+        {
+            if (key != NULL)
+            {
+                *key = slot->key;
+            }
+            if (value != NULL)
+            {
+                *value = slot->value;
+            }
+            *cursor = i + 1;
+            return true;
+        }
+    }
+
+    /* Konec: kurzor zustane na capacity, takze dalsi volani hned
+     * vrati false a pole se znovu neprochazi. */
+    *cursor = table->capacity;
+    return false;
 }
