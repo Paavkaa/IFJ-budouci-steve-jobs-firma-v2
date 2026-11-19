@@ -404,27 +404,11 @@ static Node* parse_expr_branch_body(Parser* p)
 }
 
 /*
-True when a branch body can stand for a value: an expression statement, an
-if-expression, or a block whose last statement is one of those.
-Assignments, definitions, loops and returns yield ().
-*/
-static bool branch_yields_value(const Node* node)
-{
-    if (node == NULL)
-        return false;
-    if (node->kind == N_EXPR_STMT || node->kind == N_IF_EXPR)
-        return true;
-    if (node->kind == N_BLOCK)
-        return branch_yields_value(node->block.stmts.tail);
-    return false;
-}
-
-/*
 Rules 60-66 and structural if-expression delegation:
 Shared parser for 'if <expr> then <branch_body> <else_part>'.
- When expr_context == true, requires a final 'else' across the entire chain.
- When expr_context == false, produces N_IF_EXPR if a complete value-yielding
-  else chain is present, or N_IF_STMT otherwise.
+ expr_context == true  - the if is an operand of an expression: N_IF_EXPR,
+                         and a final 'else' is required across the whole chain.
+ expr_context == false - the if is a statement: N_IF_STMT, 'else' optional.
 */
 static Node* parse_if_construct(Parser* p, bool expr_context)
 {
@@ -448,7 +432,6 @@ static Node* parse_if_construct(Parser* p, bool expr_context)
         return NULL;
 
     bool has_else = false;
-    bool has_complete_else = false;
 
     if (parser_peek(p, 0).type == TOKEN_ELSE)
     {
@@ -483,11 +466,6 @@ static Node* parse_if_construct(Parser* p, bool expr_context)
             else_body = parse_if_construct(p, expr_context);
             if (else_body == NULL)
                 return NULL;
-            /* A nested statement if is complete only when it has its own
-               else, a value-yielding chain always is */
-            has_complete_else = else_body->kind == N_IF_EXPR ||
-                                (else_body->kind == N_IF_STMT &&
-                                 else_body->if_stmt.else_body != NULL);
         }
         else
         {
@@ -496,25 +474,21 @@ static Node* parse_if_construct(Parser* p, bool expr_context)
                                      : parse_stmt_branch_body(p);
             if (else_body == NULL)
                 return NULL;
-            has_complete_else = true;
         }
     }
-    else
+    else if (expr_context)
     {
-        if (expr_context)
-        {
-            parser_set_error(p, 2);
-            return NULL;
-        }
-        has_complete_else = false;
+        /* An if used as a value must have an else */
+        parser_set_error(p, 2);
+        return NULL;
     }
 
-    /* A chain is an expression only when it needs a value and every branch
-     * can produce one, otherwise it stays a statement that keeps its else */
-    bool yields_value =
-        expr_context || (has_complete_else && branch_yields_value(then_body) &&
-                         branch_yields_value(else_body));
-    if (yields_value)
+    /*
+    The node kind follows the context and nothing else. An if that is an
+    operand of an expression is parsed with expr_context == true and becomes
+    N_IF_EXPR, every other if is a statement and becomes N_IF_STMT.
+    */
+    if (expr_context)
     {
         Node* node = parser_make_node(p, N_IF_EXPR, pos);
         if (node == NULL)
@@ -862,14 +836,9 @@ static Node* parse_stmt_common(Parser* p, bool allow_var_def)
         }
 
     case TOKEN_IF:
-    {
-        Node* if_node = parse_if_construct(p, false);
-        if (if_node == NULL)
-            return NULL;
-        if (if_node->kind == N_IF_EXPR)
-            return wrap_expr_stmt(p, if_node);
-        return if_node;
-    }
+        /* In statement position an if is a statement, only an if used as an
+           operand becomes N_IF_EXPR (see parse_if_construct) */
+        return parse_if_construct(p, false);
 
     default:
         if (parser_can_start_expr(tok.type))
