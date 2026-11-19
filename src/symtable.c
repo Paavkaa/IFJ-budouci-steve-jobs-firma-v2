@@ -108,35 +108,99 @@ SymVar* scope_stack_lookup(const ScopeStack* stack, const char* name)
     return NULL;
 }
 
+/*
+Function table: one hash table for the functions and one per receiver type
+for the extension methods (EXTKW). A method name has to be unique only within
+its receiver type (Spec 5.9), and a method is never found as a function, so
+each of them is a separate namespace. The method tables are created on the
+first method of their type; most programs have none.
+
+Records are owned by the tables the same way as in the scope stack.
+*/
+
+/* Receiver types that can have methods: every Type but TY_UNKNOWN */
+#define RECEIVER_COUNT TY_UNKNOWN
+
+struct FuncTable
+{
+    Hashtable* functions;
+    Hashtable* methods[RECEIVER_COUNT]; /* indexed by the receiver type */
+};
+
 FuncTable* func_table_new(void)
 {
-    return NULL;
+    FuncTable* table = calloc(1, sizeof *table);
+    if (table == NULL)
+        return NULL;
+    table->functions = ht_new(free);
+    if (table->functions == NULL)
+    {
+        free(table);
+        return NULL;
+    }
+    return table;
 }
 
 void func_table_free(FuncTable* table)
 {
-    (void)table;
+    if (table == NULL)
+        return;
+    ht_free(table->functions);
+    for (size_t i = 0; i < RECEIVER_COUNT; i++)
+        ht_free(table->methods[i]);
+    free(table);
+}
+
+static bool is_receiver(Type type)
+{
+    return (unsigned)type < RECEIVER_COUNT;
 }
 
 SymtableResult func_table_insert(FuncTable* table, SymFunc func)
 {
-    (void)table;
-    (void)func;
-    return SYMTABLE_ERR_INTERNAL;
+    Hashtable* target = table->functions;
+    if (func.is_method)
+    {
+        /* the receiver is written with its type, so TY_UNKNOWN is a bug */
+        if (!is_receiver(func.receiver))
+            return SYMTABLE_ERR_INTERNAL;
+        if (table->methods[func.receiver] == NULL)
+        {
+            table->methods[func.receiver] = ht_new(free);
+            if (table->methods[func.receiver] == NULL)
+                return SYMTABLE_ERR_INTERNAL;
+        }
+        target = table->methods[func.receiver];
+    }
+
+    SymFunc* record = malloc(sizeof *record);
+    if (record == NULL)
+        return SYMTABLE_ERR_INTERNAL;
+    *record = func;
+
+    switch (ht_insert(target, record->name, record))
+    {
+    case HT_OK:
+        return SYMTABLE_OK;
+    case HT_DUPLICATE:
+        free(record);
+        return SYMTABLE_ERR_REDEFINED;
+    case HT_ERR_INTERNAL:
+    default:
+        free(record);
+        return SYMTABLE_ERR_INTERNAL;
+    }
 }
 
 SymFunc* func_table_lookup(const FuncTable* table, const char* name)
 {
-    (void)table;
-    (void)name;
-    return NULL;
+    return ht_lookup(table->functions, name);
 }
 
 SymFunc* func_table_lookup_method(const FuncTable* table, Type receiver,
                                   const char* name)
 {
-    (void)table;
-    (void)receiver;
-    (void)name;
-    return NULL;
+    if (!is_receiver(receiver) || table->methods[receiver] == NULL)
+        return NULL;
+    return ht_lookup(table->methods[receiver], name);
 }
