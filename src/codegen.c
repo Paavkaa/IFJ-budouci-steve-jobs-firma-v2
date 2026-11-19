@@ -46,7 +46,8 @@ Calling convention (#54):
   - Return value: a function whose return type is not Unit leaves exactly
     one value on the data stack. A Unit function leaves nothing (its result
     is evaluated and discarded, Spec 2.3 rule 4); where a caller needs the
-    value () it pushes nil@nil itself. A caller that ignores a non-Unit
+    value () it pushes nil@nil itself, and the literal () is the operand
+    nil@nil as well. A caller that ignores a non-Unit
     result pops it into GF@%tmp.
   - func_def.ret_type is taken as the final return type, so semantic
     analysis has to fill it in for a function without an annotation.
@@ -101,6 +102,7 @@ type semantic analysis resolved for the argument.
 */
 
 #include "codegen.h"
+#include "parser.h"
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -275,6 +277,12 @@ static bool put_term(Gen* g, const Node* term)
         return true;
     case N_IDENT:
     {
+        /* The parser builds the literal () as an N_IDENT, see parser.h */
+        if (strcmp(term->ident.name, UNIT_LITERAL_NAME) == 0)
+        {
+            fputs("nil@nil", g->out);
+            return true;
+        }
         const Binding* b = resolve(g, term->ident.name);
         if (b == NULL)
         {

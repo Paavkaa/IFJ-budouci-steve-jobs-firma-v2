@@ -1,5 +1,6 @@
 // Shared helpers for the code generator tests: build a small AST by hand
-// (the parser does not exist yet) and capture what codegen_generate writes.
+// (no parser or semantic analysis needed) and capture what codegen_generate
+// writes.
 #ifndef CODEGEN_TEST_UTIL_H
 #define CODEGEN_TEST_UTIL_H
 
