@@ -88,7 +88,7 @@ TEST_F(SkeletonTest, UnsupportedTopLevelItemIsAnInternalError) {
 }
 
 TEST_F(SkeletonTest, UnsupportedStatementIsAnInternalError) {
-    Output out = Generate(Program({Main("run", Block({New(N_WHILE_STMT)}))}));
+    Output out = Generate(Program({Main("run", Block({New(N_FOR_STMT)}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
