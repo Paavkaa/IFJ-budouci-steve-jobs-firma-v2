@@ -100,6 +100,103 @@ inline Node *Func(const char *name, Type ret_type, Node *body,
     return func;
 }
 
+inline Node *Int(int64_t value) {
+    Node *lit = New(N_INT_LIT);
+    lit->int_lit.value = value;
+    return lit;
+}
+
+inline Node *Double(double value) {
+    Node *lit = New(N_DOUBLE_LIT);
+    lit->double_lit.value = value;
+    return lit;
+}
+
+inline Node *String(const char *value) {
+    Node *lit = New(N_STRING_LIT);
+    lit->string_lit.value = ast_strdup(value);
+    return lit;
+}
+
+inline Node *Bool(bool value) {
+    Node *lit = New(N_BOOL_LIT);
+    lit->bool_lit.value = value;
+    return lit;
+}
+
+inline Node *Ident(const char *name) {
+    Node *ident = New(N_IDENT);
+    ident->ident.name = ast_strdup(name);
+    return ident;
+}
+
+inline Node *Var(const char *name, Node *init, bool is_var = true) {
+    Node *def = New(N_VAR_DEF);
+    def->var_def.is_var = is_var;
+    def->var_def.name = ast_strdup(name);
+    def->var_def.init = init;
+    return def;
+}
+
+inline Node *Assign(const char *name, Node *value) {
+    Node *assign = New(N_ASSIGN);
+    assign->assign.name = ast_strdup(name);
+    assign->assign.value = value;
+    return assign;
+}
+
+// One argument list per inner initializer list (PARAMLISTS).
+inline void AddArgLists(List *lists,
+                        std::initializer_list<std::initializer_list<Node *>>
+                            arg_lists) {
+    for (auto args : arg_lists) {
+        Node *list = New(N_ARG_LIST);
+        for (Node *arg : args) {
+            list_append(&list->arg_list.args, arg);
+        }
+        list_append(lists, list);
+    }
+}
+
+inline Node *Call(const char *name,
+                  std::initializer_list<std::initializer_list<Node *>>
+                      arg_lists = {{}}) {
+    Node *call = New(N_CALL);
+    call->call.name = ast_strdup(name);
+    AddArgLists(&call->call.arg_lists, arg_lists);
+    return call;
+}
+
+inline Node *Bin(token_type_t op, Node *lhs, Node *rhs) {
+    Node *bin = New(N_BIN_OP);
+    bin->bin_op.op = op;
+    bin->bin_op.lhs = lhs;
+    bin->bin_op.rhs = rhs;
+    return bin;
+}
+
+inline Node *Cast(Node *operand, Type from = TY_INT, Type to = TY_DOUBLE) {
+    Node *cast = New(N_CAST);
+    cast->cast.from = from;
+    cast->cast.to = to;
+    cast->cast.operand = operand;
+    return cast;
+}
+
+inline Node *ExprStmt(Node *expr) {
+    Node *stmt = New(N_EXPR_STMT);
+    stmt->expr_stmt.expr = expr;
+    return stmt;
+}
+
+// A call used as a statement: N_EXPR_STMT around N_CALL, as the parser builds
+// it.
+inline Node *CallStmt(const char *name,
+                      std::initializer_list<std::initializer_list<Node *>>
+                          arg_lists = {{}}) {
+    return ExprStmt(Call(name, arg_lists));
+}
+
 inline Node *Main(const char *name, Node *body) {
     return Func(name, TY_UNIT, body, {{}}, true);
 }
