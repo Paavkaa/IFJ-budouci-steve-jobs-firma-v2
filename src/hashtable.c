@@ -51,6 +51,83 @@ static const size_t ht_primes[] = {
     4201, 8419, 16843, 33703, 67409
 };
 
+#define HT_NO_INDEX SIZE_MAX
+
+/*
+Jak sonda skoncila.
+
+PROBE_FOUND      index ukazuje na slot, ve kterem klic lezi
+PROBE_EMPTY      klic v tabulce neni, index je prazdny slot, na kterem se
+                 sonda zastavila
+PROBE_EXHAUSTED  klic v tabulce neni a sonda prosla vsech capacity slotu,
+                 index je HT_NO_INDEX
+*/
+typedef enum ProbeEnd
+{
+    PROBE_FOUND,
+    PROBE_EMPTY,
+    PROBE_EXHAUSTED
+} ProbeEnd;
+
+typedef struct Probe
+{
+    ProbeEnd end;
+    size_t index;
+    /* prvni nahrobek, ktery sonda minula, jinak HT_NO_INDEX */
+    size_t first_tombstone;
+} Probe;
+
+/*
+Jedina sondovaci smycka, kterou vola hledani, vkladani i mazani. Vraci
+indexy, ne ukazatele, takze staci const Hashtable*. Volajici s nekonstantni
+tabulkou pak sahne indexem do sveho pole.
+
+Sonda se zastavi jen na prazdnem slotu nebo na nalezenem klici. Nahrobek
+preskoci vzdy. strcmp se vola jen u SLOT_OCCUPIED, protoze key u prazdneho
+slotu nebo nahrobku nesmime cist.
+*/
+static Probe ht_probe(const Hashtable* table, const char* key)
+{
+    Probe probe = {PROBE_EXHAUSTED, HT_NO_INDEX, HT_NO_INDEX};
+    size_t i = ht_hash(key) % table->capacity;
+
+    for (size_t n = 0; n < table->capacity; n++)
+    {
+        const Slot* slot = &table->slots[i];
+
+        switch (slot->state)
+        {
+        case SLOT_EMPTY:
+            probe.end = PROBE_EMPTY;
+            probe.index = i;
+            return probe;
+
+        case SLOT_TOMBSTONE:
+            if (probe.first_tombstone == HT_NO_INDEX)
+            {
+                probe.first_tombstone = i;
+            }
+            break;
+
+        case SLOT_OCCUPIED:
+            if (strcmp(slot->key, key) == 0)
+            {
+                probe.end = PROBE_FOUND;
+                probe.index = i;
+                return probe;
+            }
+            break;
+        }
+
+        if (++i == table->capacity)
+        {
+            i = 0;
+        }
+    }
+
+    return probe;
+}
+
 Hashtable* ht_new(HtValueFree free_value)
 {
     Hashtable* table = malloc(sizeof *table);
@@ -93,6 +170,89 @@ void ht_free(Hashtable* table)
 
     free(table->slots);
     free(table);
+}
+
+HtResult ht_insert(Hashtable* table, const char* key, void* value)
+{
+    Probe probe = ht_probe(table, key);
+
+    /* Duplicita: ulozena hodnota zustava, `value` dal vlastni volajici
+       a tabulka ji neuvolnuje. */
+    if (probe.end == PROBE_FOUND) {
+        return HT_DUPLICATE;
+    }
+
+    /* Tabulka je plna: sonda prosla vsech capacity slotu a zadny
+       prazdny nenasla. */
+    if (probe.end == PROBE_EXHAUSTED) {
+        return HT_ERR_INTERNAL;
+    }
+
+    /* PROBE_EMPTY: sonda dosla na prazdny slot, takze klic v retezci
+       urcite neni. Teprve ted je bezpecne recyklovat prvni nahrobek,
+       ktery sonda minula. Kdybychom do nej zapsali hned, jak jsme ho
+       videli, mohl by tentyz klic lezet dal v retezci a ulozil by se
+       podruhe. */
+    Slot* slot;
+    if (probe.first_tombstone != HT_NO_INDEX) {
+        slot = &table->slots[probe.first_tombstone];
+        table->tombstones--;
+    } else {
+        slot = &table->slots[probe.index];
+    }
+
+    slot->key   = key;
+    slot->value = value;
+    slot->state = SLOT_OCCUPIED;
+    table->count++;
+
+    return HT_OK;
+}
+
+/*
+Tabulka hodnotu NULL nezakazuje, ale ht_lookup pak nerozlisi "klic chybi"
+od "klic je tam s hodnotou NULL". Kdo to potrebuje rozlisit, nesmi NULL
+ukladat (viz hashtable.h).
+*/
+void* ht_lookup(const Hashtable* table, const char* key)
+{
+    Probe probe = ht_probe(table, key);
+
+    if (probe.end != PROBE_FOUND) {
+        return NULL;
+    }
+    return table->slots[probe.index].value;
+}
+
+bool ht_delete(Hashtable* table, const char* key)
+{
+    Probe probe = ht_probe(table, key);
+
+    /* Klic chybi: tabulka ani citace se nemeni. */
+    if (probe.end != PROBE_FOUND) {
+        return false;
+    }
+
+    Slot* slot = &table->slots[probe.index];
+
+    if (table->free_value != NULL) {
+        table->free_value(slot->value);
+    }
+
+    /* Vzdy nahrobek, nikdy SLOT_EMPTY. Prazdny slot zastavuje sondu,
+       takze uprostred retezce by se klice za nim staly nedosazitelnymi. */
+    slot->state = SLOT_TOMBSTONE;
+
+    /* Sonda key ani value u nahrobku necte. Vynulovanim jen zajistime,
+       ze pripadny budouci kod spadne na NULL, misto aby pouzil uvolnenou
+       pamet. value se nuluje az po free_value. */
+    slot->key   = NULL;
+    slot->value = NULL;
+
+    table->count--;
+    table->tombstones++;
+
+    return true;
 }
 
 size_t ht_count(const Hashtable* table)
