@@ -98,6 +98,39 @@ bool sem_assignable(Type target, Type src)
     return target == TY_DOUBLE && src == TY_INT;
 }
 
+Node* sem_coerce(Sem* s, Node* e, Type want)
+{
+    if (e->type == want)
+        return e;
+
+    Node* cast = ast_new(N_CAST, e->pos.line, e->pos.col);
+    if (cast == NULL)
+    {
+        sem_fail(s, SEM_ERR_INTERNAL, e->pos, "out of memory");
+        return NULL;
+    }
+    cast->cast.from = e->type;
+    cast->cast.to = want;
+    cast->cast.operand = e;
+    cast->type = want;
+    e->next = NULL; /* in a list the cast replaces e */
+    return cast;
+}
+
+Node* sem_convert(Sem* s, Node* e, Type want, int code, const char* what)
+{
+    Node* value = sem_check_expr(s, e);
+    if (value == NULL)
+        return NULL;
+    if (!sem_assignable(want, value->type))
+    {
+        sem_fail(s, code, value->pos, "%s is %s, expected %s", what,
+                 sem_type_name(value->type), sem_type_name(want));
+        return NULL;
+    }
+    return sem_coerce(s, value, want);
+}
+
 /* --- the first pass: signatures (#42) --- */
 
 /* The parameter at index, counted across all the lists of the function;
@@ -283,6 +316,19 @@ static bool collect_signatures(Sem* s, Node* program)
         return sem_fail(s, SEM_ERR_UNDEFINED, program->pos,
                         "no function is marked @main");
     return true;
+}
+
+Type sem_ret_type(Sem* s, SymFunc* fn, Pos pos)
+{
+    if (fn->ret_type != TY_UNKNOWN)
+        return fn->ret_type;
+    /* The return types of the called functions are filled in before the
+     * body is checked (resolve_callees), so an unknown type here means a
+     * call cycle with no annotation - it never means "try again" (#42). */
+    sem_fail(s, SEM_ERR_TYPE, pos,
+             "%s needs a return type annotation, it is part of a call cycle",
+             fn->name);
+    return TY_UNKNOWN;
 }
 
 int semantic_analyze(Node* program, ScopeStack* scopes)
