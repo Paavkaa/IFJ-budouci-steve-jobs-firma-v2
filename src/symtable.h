@@ -15,6 +15,14 @@ Symbol table: the only interface semantic analysis uses for names. Every
 scope is one table from hashtable.h (#16); the rest of the compiler never
 calls the hash table directly.
 
+Only semantic analysis fills the table (#40), the parser just builds the AST
+and never touches it. The first pass inserts every function, because a call
+may come before the definition (Spec 2.3). The second pass pushes a scope for
+every function body, including the "= expr" form, and defines the parameters
+there (is_var false, initialized true); every N_BLOCK gets its own scope too,
+popped on the way out. On an error semantic analysis just frees the stack and
+the function table, scope_stack_free also frees the scopes still open.
+
 Names are not copied, they must outlive the table (AST names live in the
 arena until ast_release_all). The function signatures are a contract, the
 records may still get new fields.
