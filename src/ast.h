@@ -64,6 +64,8 @@ typedef enum
     N_DOUBLE_LIT,
     N_STRING_LIT,
     N_BOOL_LIT,
+    /* the literal () of type Unit has no node of its own, the parser writes
+     * it as N_IDENT with the name "()" (UNIT_LITERAL_NAME, #153) */
     N_IDENT,
     N_BIN_OP,
     N_UNARY_OP,
@@ -79,9 +81,12 @@ struct Node
     NodeKind kind;
     Pos pos;
     /* Type of an expression node (N_INT_LIT .. N_CAST) as resolved by semantic
-     * analysis, TY_UNKNOWN until then; codegen picks instructions by it. Only
-     * expression nodes carry a type, statements and top-level nodes always
-     * stay TY_UNKNOWN, so never read it on those kinds. */
+     * analysis, TY_UNKNOWN until then; codegen picks instructions by it.
+     * A statement that carries a value has one too: N_EXPR_STMT and
+     * N_CALL_STMT, N_BLOCK, whose value is the result of the block
+     * (Spec 2.3, p.6, rule 2), and N_VAR_DEF, which gets the type of the
+     * variable it defines. The remaining statements and the top-level nodes
+     * always stay TY_UNKNOWN, so never read it on those kinds. */
     Type type;
     Node* next;
 

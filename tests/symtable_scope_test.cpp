@@ -24,7 +24,6 @@ SymVar Var(const char* name, Type type = TY_INT, bool is_var = false)
     v.name = name;
     v.type = type;
     v.is_var = is_var;
-    v.initialized = true;
     return v;
 }
 
@@ -91,7 +90,6 @@ TEST_F(ScopeStackTest, DefinedVariableIsFoundWithItsRecord)
     EXPECT_STREQ(found->name, "x");
     EXPECT_EQ(found->type, TY_STRING);
     EXPECT_TRUE(found->is_var);
-    EXPECT_TRUE(found->initialized);
 }
 
 TEST_F(ScopeStackTest, UnknownNameIsNull)
@@ -183,16 +181,13 @@ TEST_F(ScopeStackTest, UpdateThroughLookupIsKept)
 {
     ASSERT_TRUE(scope_stack_push(stack));
     SymVar v = Var("x", TY_UNKNOWN);
-    v.initialized = false;
     ASSERT_EQ(scope_stack_define(stack, v), SYMTABLE_OK);
 
     SymVar* found = scope_stack_lookup(stack, "x");
     found->type = TY_DOUBLE;
-    found->initialized = true;
 
     SymVar* again = scope_stack_lookup(stack, "x");
     EXPECT_EQ(again->type, TY_DOUBLE);
-    EXPECT_TRUE(again->initialized);
 }
 
 TEST_F(ScopeStackTest, RecordKeepsItsAddressWhenTheScopeGrows)
