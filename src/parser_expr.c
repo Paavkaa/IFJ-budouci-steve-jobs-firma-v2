@@ -606,6 +606,20 @@ static bool classify(Parser* p, ExprContext ctx, bool after_operand,
     *at_end = false;
     *out = SYM_DOLLAR;
 
+    /*
+    An operand that ended in a block (a branch body of an if-expression) has
+    just consumed the closing DEDENT, and the lexer emits no NEWLINE between
+    that DEDENT and the next token. The expression is complete at that point:
+    the token after it belongs to the enclosing construct, be it a statement
+    keyword, another operand or an operator. Blocks cannot start inside
+    brackets, so this can only happen at the top level of an expression.
+    */
+    if (after_operand && p->last_consumed_dedent && open_parens == 0)
+    {
+        *at_end = true;
+        return true;
+    }
+
     switch (tok.type)
     {
     case TOKEN_EOF:
