@@ -51,6 +51,26 @@ static const size_t ht_primes[] = {
     4201, 8419, 16843, 33703, 67409
 };
 
+#define HT_PRIME_COUNT (sizeof ht_primes / sizeof ht_primes[0])
+
+/*
+Najde prvni kapacitu z tabulky, ktera je vetsi nez `capacity`. Za stropem
+vrati 0 a ht_insert to prevede na HT_ERR_INTERNAL. Assert jsem nepouzil,
+protoze s NDEBUG zmizi a pak by nic nezabranilo tomu, aby se nula dal
+pouzivala jako delitel.
+*/
+static size_t next_prime(size_t capacity)
+{
+    for (size_t i = 0; i < HT_PRIME_COUNT; i++)
+    {
+        if (ht_primes[i] > capacity)
+        {
+            return ht_primes[i];
+        }
+    }
+    return 0;
+}
+
 #define HT_NO_INDEX SIZE_MAX
 
 /*
@@ -128,6 +148,64 @@ static Probe ht_probe(const Hashtable* table, const char* key)
     return probe;
 }
 
+/*
+Vlozi klic a hodnotu do cerstveho pole, kde jsou jen prazdne sloty. Bez
+kontroly duplicit, prahu i nahrobku: klice pochazeji z predchozi tabulky,
+takze uz jsou unikatni. Nesmi to delat ht_insert, protoze ta by znovu
+kontrolovala prah a rekurzivne rostla uprostred rustu.
+
+Smycka skonci vzdy: ht_rehash ji vola jen s kapacitou vetsi nez count,
+takze aspon jeden prazdny slot existuje.
+*/
+static void ht_insert_fresh(Slot* slots, size_t capacity,
+                            const char* key, void* value)
+{
+    size_t i = ht_hash(key) % capacity;
+
+    while (slots[i].state != SLOT_EMPTY) {
+        if (++i == capacity) {
+            i = 0;
+        }
+    }
+
+    slots[i].key   = key;
+    slots[i].value = value;
+    slots[i].state = SLOT_OCCUPIED;
+}
+
+/*
+Presune zive polozky do noveho pole o `new_capacity` slotech. Stejna funkce
+slouzi k rustu (vetsi kapacita) i k vycisteni nahrobku (stejna kapacita).
+
+Nove pole se alokuje drive, nez se uvolni stare. Kdyz calloc selze, vrati
+se false a tabulka zustane presne v puvodnim stavu.
+
+Kopiruji se jen sloty. Ulozeny void* se prenasi jako ukazatel, takze data,
+na ktera ukazuje, zustavaji na svem miste.
+*/
+static bool ht_rehash(Hashtable* table, size_t new_capacity)
+{
+    Slot* new_slots = calloc(new_capacity, sizeof *new_slots);
+    if (new_slots == NULL) {
+        return false;
+    }
+
+    for (size_t i = 0; i < table->capacity; i++) {
+        const Slot* old = &table->slots[i];
+        if (old->state == SLOT_OCCUPIED) {
+            ht_insert_fresh(new_slots, new_capacity, old->key, old->value);
+        }
+    }
+
+    free(table->slots);
+    table->slots      = new_slots;
+    table->capacity   = new_capacity;
+    table->tombstones = 0;
+    /* count se nemeni: presunuly se vsechny zive polozky a nic jineho. */
+
+    return true;
+}
+
 Hashtable* ht_new(HtValueFree free_value)
 {
     Hashtable* table = malloc(sizeof *table);
@@ -177,13 +255,37 @@ HtResult ht_insert(Hashtable* table, const char* key, void* value)
     Probe probe = ht_probe(table, key);
 
     /* Duplicita: ulozena hodnota zustava, `value` dal vlastni volajici
-       a tabulka ji neuvolnuje. */
+       a tabulka ji neuvolnuje. Odmitnute vkladani tabulku nezvetsuje,
+       proto se tohle testuje pred prahem. */
     if (probe.end == PROBE_FOUND) {
         return HT_DUPLICATE;
     }
 
-    /* Tabulka je plna: sonda prosla vsech capacity slotu a zadny
-       prazdny nenasla. */
+    /* Prah load faktoru 0.7, pocitany celociselne. Zapocitavaji se
+       i nahrobky, protoze sondu prodluzuji stejne jako zive polozky. */
+    if ((table->count + table->tombstones + 1) * 10 > table->capacity * 7) {
+        size_t new_capacity = table->capacity;
+
+        /* Kdyz prah prekracuji uz samotne zive polozky, je potreba rust.
+           Jinak ho prekracuji nahrobky a staci prerovnat na stejne
+           kapacite. */
+        if ((table->count + 1) * 10 > table->capacity * 7) {
+            new_capacity = next_prime(table->capacity);
+            if (new_capacity == 0) {
+                return HT_ERR_INTERNAL; /* strop tabulky prvocisel */
+            }
+        }
+
+        if (!ht_rehash(table, new_capacity)) {
+            return HT_ERR_INTERNAL; /* tabulka zustala beze zmeny */
+        }
+
+        /* Po prerovnani jsou indexy z prvni sondy neplatne. */
+        probe = ht_probe(table, key);
+    }
+
+    /* Pri dodrzenem load faktoru nedosazitelne. Kdyz k tomu dojde,
+       je porusena invarianta tabulky. */
     if (probe.end == PROBE_EXHAUSTED) {
         return HT_ERR_INTERNAL;
     }
