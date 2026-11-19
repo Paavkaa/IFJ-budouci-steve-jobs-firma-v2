@@ -73,8 +73,12 @@ TEST_F(ArithmeticTest, DivideDoubleUsesDiv)
 
 TEST_F(ArithmeticTest, DivideIntUsesIdiv)
 {
-    EXPECT_EQ(Eval(Typed(Bin(TOKEN_DIV, Ident("i"), Int(2)), TY_INT)),
-              (Lines{"PUSHS LF@i$1", "PUSHS int@2", "IDIVS"}));
+    // The rounding correction around IDIV is tested in codegen_idiv_test
+    Lines code = Eval(Typed(Bin(TOKEN_DIV, Ident("i"), Int(2)), TY_INT));
+    EXPECT_EQ(
+        std::count(code.begin(), code.end(), "IDIV GF@%tmp GF@%lhs GF@%rhs"),
+        1);
+    EXPECT_EQ(std::count(code.begin(), code.end(), "DIVS"), 0);
 }
 
 TEST_F(ArithmeticTest, IntOperandOfDoubleOperationIsConvertedWhereMarked)
