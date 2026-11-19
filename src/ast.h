@@ -78,6 +78,11 @@ struct Node
 {
     NodeKind kind;
     Pos pos;
+    /* Type of an expression node (N_INT_LIT .. N_CAST) as resolved by semantic
+     * analysis, TY_UNKNOWN until then; codegen picks instructions by it. Only
+     * expression nodes carry a type, statements and top-level nodes always
+     * stay TY_UNKNOWN, so never read it on those kinds. */
+    Type type;
     Node* next;
 
     union
@@ -224,7 +229,8 @@ struct Node
     };
 };
 
-/* Allocates a zeroed node of its given kind, NULL if allocation fails */
+/* Allocates a zeroed node of its given kind with type TY_UNKNOWN, NULL if
+ * allocation fails */
 Node* ast_new(NodeKind kind, int line, int col);
 /* Frees every arena block and resets the allocator */
 void ast_release_all(void);
