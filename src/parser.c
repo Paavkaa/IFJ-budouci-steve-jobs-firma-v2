@@ -9,6 +9,7 @@ Autori: xpytlia00 - Adam Pytlik
 #include <stdlib.h>
 #include <string.h>
 
+/* Releases the lexer-owned string of an identifier or string token */
 void parser_free_token_payload(token_t* tok)
 {
     if (tok == NULL)
@@ -21,6 +22,7 @@ void parser_free_token_payload(token_t* tok)
     }
 }
 
+/* Frees every payload still owned by the lookahead window */
 static void parser_cleanup(Parser* p)
 {
     while (p->count > 0)
@@ -36,6 +38,7 @@ static void parser_cleanup(Parser* p)
     }
 }
 
+/* Records the first error, later codes never overwrite it */
 void parser_set_error(Parser* p, int code)
 {
     if (p->code == 0)
@@ -44,9 +47,9 @@ void parser_set_error(Parser* p, int code)
 
 /*
 Fetches the next token through the EOF logical-line normalizer:
-- Synthesizes TOKEN_NEWLINE before pending TOKEN_DEDENT or TOKEN_EOF when the
-  current logical line has content tokens and has not yet ended with NEWLINE.
-- Never duplicates an existing TOKEN_NEWLINE.
+Synthesizes TOKEN_NEWLINE before pending TOKEN_DEDENT or TOKEN_EOF when the
+current logical line has content tokens and has not yet ended with NEWLINE.
+ Never duplicates an existing TOKEN_NEWLINE.
 */
 static bool next_normalized_token(Parser* p, token_t* out)
 {
@@ -59,9 +62,10 @@ static bool next_normalized_token(Parser* p, token_t* out)
     else
     {
         raw = lexer_next_token();
-        if ((int)raw.type < 0 || raw.type >= TOKEN_COUNT)
+        lexer_status_t status = lexer_status();
+        if (status.code != 0)
         {
-            parser_set_error(p, 1);
+            parser_set_error(p, status.code);
             return false;
         }
     }
@@ -97,6 +101,7 @@ static bool next_normalized_token(Parser* p, token_t* out)
     return true;
 }
 
+/* Normalizes tokens until the window holds offsets 0..needed */
 static bool fill_lookahead(Parser* p, size_t needed)
 {
     while (p->count <= needed)
@@ -113,6 +118,7 @@ static bool fill_lookahead(Parser* p, size_t needed)
     return true;
 }
 
+/* Returns the token at offset without consuming it, EOF once out of input */
 token_t parser_peek(Parser* p, size_t offset)
 {
     if (!fill_lookahead(p, offset))
@@ -125,6 +131,7 @@ token_t parser_peek(Parser* p, size_t offset)
     return p->buf[idx];
 }
 
+/* Removes the first token from the window and tracks indentation state */
 token_t parser_consume(Parser* p)
 {
     token_t tok = parser_peek(p, 0);
@@ -161,6 +168,7 @@ token_t parser_consume(Parser* p)
     return tok;
 }
 
+/* Consumes the next token if it has the expected type, else sets error 2 */
 bool parser_expect(Parser* p, token_type_t expected, token_t* out_tok)
 {
     token_t tok = parser_peek(p, 0);
@@ -183,6 +191,7 @@ bool parser_expect(Parser* p, token_type_t expected, token_t* out_tok)
     return true;
 }
 
+/* Copies a token string into the AST arena and frees the token copy */
 char* parser_take_arena_string(Parser* p, token_t* tok)
 {
     char* copy = ast_strdup(tok->attr.str);
@@ -195,6 +204,7 @@ char* parser_take_arena_string(Parser* p, token_t* tok)
     return copy;
 }
 
+/* Allocates one zeroed AST node, allocation failure is internal error 99 */
 Node* parser_make_node(Parser* p, NodeKind kind, Pos pos)
 {
     Node* n = ast_new(kind, pos.line, pos.col);
@@ -211,15 +221,16 @@ static Node* parse_block(Parser* p);
 static bool parse_stmt_list(Parser* p, List* stmts);
 static Node* parse_stmt(Parser* p);
 static Node* parse_inline_stmt(Parser* p);
-static Node* parse_if_construct(Parser* p, bool expr_context,
-                                bool* out_has_complete_else);
+static Node* parse_if_construct(Parser* p, bool expr_context);
 
+/* True for the five type keywords of rules 28-32 */
 static bool is_type_token(token_type_t t)
 {
     return t == TOKEN_INT || t == TOKEN_DOUBLE || t == TOKEN_STRING ||
            t == TOKEN_UNIT || t == TOKEN_BOOLEAN;
 }
 
+/* Maps an already accepted type keyword to its Type value */
 static Type token_to_type(token_type_t t)
 {
     switch (t)
@@ -239,6 +250,7 @@ static Type token_to_type(token_type_t t)
     }
 }
 
+/* True when the token can open a statement, so a stmt_list may continue */
 static bool can_start_stmt(token_type_t t)
 {
     if (parser_can_start_expr(t))
@@ -372,7 +384,7 @@ static Node* parse_stmt_branch_body(Parser* p)
     return parse_inline_stmt(p);
 }
 
-/* Branch body in expression-required `if` context (inline <expr> or <block>) */
+/* Branch body in expression-required if context (inline <expr> or <block>) */
 static Node* parse_expr_branch_body(Parser* p)
 {
     if (parser_peek(p, 0).type == TOKEN_NEWLINE)
@@ -380,19 +392,34 @@ static Node* parse_expr_branch_body(Parser* p)
         parser_consume(p);
         return parse_block(p);
     }
-    ExprContext ctx = {false, false};
+    ExprContext ctx = {false, false, false};
     return parser_parse_expr(p, ctx);
 }
 
 /*
-Rules 60-66 & structural if-expression delegation:
-Shared parser for `if <expr> then <branch_body> <else_part>`.
-- When expr_context == true, requires a final `else` across the entire chain.
-- When expr_context == false, produces N_IF_EXPR if a complete value-yielding
-  `else` chain is present, or N_IF_STMT otherwise.
+True when a branch body can stand for a value: an expression statement, an
+if-expression, or a block whose last statement is one of those. 
+Assignments, definitions, loops and returns yield ().
 */
-static Node* parse_if_construct(Parser* p, bool expr_context,
-                                bool* out_has_complete_else)
+static bool branch_yields_value(const Node* node)
+{
+    if (node == NULL)
+        return false;
+    if (node->kind == N_EXPR_STMT || node->kind == N_IF_EXPR)
+        return true;
+    if (node->kind == N_BLOCK)
+        return branch_yields_value(node->block.stmts.tail);
+    return false;
+}
+
+/*
+Rules 60-66 and structural if-expression delegation:
+Shared parser for 'if <expr> then <branch_body> <else_part>'.
+ When expr_context == true, requires a final `else` across the entire chain.
+ When expr_context == false, produces N_IF_EXPR if a complete value-yielding
+  else chain is present, or N_IF_STMT otherwise.
+*/
+static Node* parse_if_construct(Parser* p, bool expr_context)
 {
     token_t if_tok;
     int if_indent = p->indent_depth;
@@ -400,7 +427,7 @@ static Node* parse_if_construct(Parser* p, bool expr_context,
         return NULL;
 
     Pos pos = {if_tok.line, if_tok.col};
-    ExprContext cond_ctx = {false, false};
+    ExprContext cond_ctx = {false, false, false};
     Node* cond = parser_parse_expr(p, cond_ctx);
     if (cond == NULL)
         return NULL;
@@ -430,7 +457,7 @@ static Node* parse_if_construct(Parser* p, bool expr_context,
              parser_peek(p, 1).type == TOKEN_ELSE)
     {
         parser_consume(
-            p); /* consumes TOKEN_NEWLINE; now at_logical_line_start == true */
+            p); /* consumes TOKEN_NEWLINE, now at_logical_line_start == true */
         if (p->indent_depth != if_indent)
         {
             parser_set_error(p, 2);
@@ -445,16 +472,19 @@ static Node* parse_if_construct(Parser* p, bool expr_context,
     {
         if (parser_peek(p, 0).type == TOKEN_IF)
         {
-            /* Rule 66 priority: `else if` continues the conditional chain */
-            bool chain_has_else = false;
-            else_body = parse_if_construct(p, expr_context, &chain_has_else);
+            /* Rule 66 priority: else if continues the conditional chain */
+            else_body = parse_if_construct(p, expr_context);
             if (else_body == NULL)
                 return NULL;
-            has_complete_else = chain_has_else;
+            /* A nested statement if is complete only when it has its own
+               else, a value-yielding chain always is */
+            has_complete_else = else_body->kind == N_IF_EXPR ||
+                                (else_body->kind == N_IF_STMT &&
+                                 else_body->if_stmt.else_body != NULL);
         }
         else
         {
-            /* Rule 65: `<branch_body>` */
+            /* Rule 65: <branch_body> */
             else_body = expr_context ? parse_expr_branch_body(p)
                                      : parse_stmt_branch_body(p);
             if (else_body == NULL)
@@ -472,10 +502,12 @@ static Node* parse_if_construct(Parser* p, bool expr_context,
         has_complete_else = false;
     }
 
-    if (out_has_complete_else != NULL)
-        *out_has_complete_else = has_complete_else;
-
-    if (expr_context || has_complete_else)
+    /* A chain is an expression only when it needs a value and every branch
+     * can produce one, otherwise it stays a statement that keeps its else */
+    bool yields_value =
+        expr_context || (has_complete_else && branch_yields_value(then_body) &&
+                         branch_yields_value(else_body));
+    if (yields_value)
     {
         Node* node = parser_make_node(p, N_IF_EXPR, pos);
         if (node == NULL)
@@ -491,14 +523,14 @@ static Node* parse_if_construct(Parser* p, bool expr_context,
         return NULL;
     node->if_stmt.cond = cond;
     node->if_stmt.then_body = then_body;
-    node->if_stmt.else_body = NULL;
+    node->if_stmt.else_body = else_body;
     return node;
 }
 
+/* Entry point of the expression parser for a structural if used as a value */
 Node* parser_parse_if_expr(Parser* p)
 {
-    bool has_complete_else = false;
-    return parse_if_construct(p, true, &has_complete_else);
+    return parse_if_construct(p, true);
 }
 
 /* Rules 54-58: <var_def> */
@@ -535,7 +567,7 @@ static Node* parse_var_def(Parser* p)
     if (!parser_expect(p, TOKEN_ASSIGN, NULL))
         return NULL;
 
-    ExprContext init_ctx = {false, false};
+    ExprContext init_ctx = {false, false, false};
     Node* init = parser_parse_expr(p, init_ctx);
     if (init == NULL)
         return NULL;
@@ -565,7 +597,7 @@ static Node* parse_id_stmt(Parser* p)
     if (!parser_expect(p, TOKEN_ASSIGN, NULL))
         return NULL;
 
-    ExprContext rhs_ctx = {false, false};
+    ExprContext rhs_ctx = {false, false, false};
     Node* val = parser_parse_expr(p, rhs_ctx);
     if (val == NULL)
         return NULL;
@@ -598,7 +630,7 @@ static Node* parse_return_stmt(Parser* p)
         return ret;
     }
 
-    ExprContext ret_ctx = {false, false};
+    ExprContext ret_ctx = {false, false, false};
     Node* val = parser_parse_expr(p, ret_ctx);
     if (val == NULL)
         return NULL;
@@ -614,7 +646,7 @@ static Node* parse_while_stmt(Parser* p)
         return NULL;
     Pos pos = {wh_tok.line, wh_tok.col};
 
-    ExprContext cond_ctx = {false, false};
+    ExprContext cond_ctx = {false, false, false};
     Node* cond = parser_parse_expr(p, cond_ctx);
     if (cond == NULL)
         return NULL;
@@ -667,7 +699,7 @@ static Node* parse_for_stmt(Parser* p)
     if (!parser_expect(p, TOKEN_LEFT_ARROW, NULL))
         return NULL;
 
-    ExprContext lower_ctx = {true, false};
+    ExprContext lower_ctx = {true, false, false};
     Node* from_expr = parser_parse_expr(p, lower_ctx);
     if (from_expr == NULL)
         return NULL;
@@ -694,7 +726,7 @@ static Node* parse_for_stmt(Parser* p)
     }
     parser_free_token_payload(&range_tok);
 
-    ExprContext upper_ctx = {false, true};
+    ExprContext upper_ctx = {false, true, true};
     Node* to_expr = parser_parse_expr(p, upper_ctx);
     if (to_expr == NULL)
         return NULL;
@@ -713,7 +745,7 @@ static Node* parse_for_stmt(Parser* p)
             parser_set_error(p, 2);
             return NULL;
         }
-        ExprContext step_ctx = {false, false};
+        ExprContext step_ctx = {false, false, true};
         Node* step_expr = parser_parse_expr(p, step_ctx);
         if (step_expr == NULL)
             return NULL;
@@ -731,7 +763,7 @@ static Node* parse_for_stmt(Parser* p)
         while (parser_peek(p, 0).type == TOKEN_IF)
         {
             parser_consume(p);
-            ExprContext guard_ctx = {false, false};
+            ExprContext guard_ctx = {false, false, true};
             Node* g = parser_parse_expr(p, guard_ctx);
             if (g == NULL)
                 return NULL;
@@ -747,7 +779,7 @@ static Node* parse_for_stmt(Parser* p)
         while (parser_peek(p, 0).type == TOKEN_IF)
         {
             parser_consume(p);
-            ExprContext guard_ctx = {false, false};
+            ExprContext guard_ctx = {false, false, true};
             Node* g = parser_parse_expr(p, guard_ctx);
             if (g == NULL)
                 return NULL;
@@ -765,6 +797,7 @@ static Node* parse_for_stmt(Parser* p)
     return fnode;
 }
 
+/* Wraps a value-yielding expression into a statement node */
 static Node* wrap_expr_stmt(Parser* p, Node* expr)
 {
     if (expr == NULL)
@@ -777,14 +810,14 @@ static Node* wrap_expr_stmt(Parser* p, Node* expr)
 }
 
 /* Shared dispatch for <stmt> (when allow_var_def == true) and <inline_stmt>
- * (false) */
+   (false) */
 static Node* parse_stmt_common(Parser* p, bool allow_var_def)
 {
     token_t tok = parser_peek(p, 0);
     if (p->code != 0)
         return NULL;
 
-    /* Logical-line-start operator check (Spec §1.2, p.3) */
+    /* Logical-line-start operator check */
     if (p->at_logical_line_start &&
         (tok.type == TOKEN_MINUS || tok.type == TOKEN_NOT ||
          tok.type == TOKEN_PLUS))
@@ -817,17 +850,16 @@ static Node* parse_stmt_common(Parser* p, bool allow_var_def)
         if (parser_peek(p, 1).type == TOKEN_ASSIGN)
             return parse_id_stmt(p);
         {
-            ExprContext ctx = {false, false};
+            ExprContext ctx = {false, false, false};
             return wrap_expr_stmt(p, parser_parse_expr(p, ctx));
         }
 
     case TOKEN_IF:
     {
-        bool has_complete_else = false;
-        Node* if_node = parse_if_construct(p, false, &has_complete_else);
+        Node* if_node = parse_if_construct(p, false);
         if (if_node == NULL)
             return NULL;
-        if (has_complete_else)
+        if (if_node->kind == N_IF_EXPR)
             return wrap_expr_stmt(p, if_node);
         return if_node;
     }
@@ -835,7 +867,7 @@ static Node* parse_stmt_common(Parser* p, bool allow_var_def)
     default:
         if (parser_can_start_expr(tok.type))
         {
-            ExprContext ctx = {false, false};
+            ExprContext ctx = {false, false, false};
             return wrap_expr_stmt(p, parser_parse_expr(p, ctx));
         }
         parser_set_error(p, 2);
@@ -843,11 +875,13 @@ static Node* parse_stmt_common(Parser* p, bool allow_var_def)
     }
 }
 
+/* <stmt>: a full statement, including val/var definitions */
 static Node* parse_stmt(Parser* p)
 {
     return parse_stmt_common(p, true);
 }
 
+/* <inline_stmt>: the subset of statements allowed as a one-line body */
 static Node* parse_inline_stmt(Parser* p)
 {
     return parse_stmt_common(p, false);
@@ -943,7 +977,7 @@ static bool parse_func_signature_and_body(Parser* p, const char** out_name,
     }
     else
     {
-        ExprContext body_ctx = {false, false};
+        ExprContext body_ctx = {false, false, false};
         *out_body = parser_parse_expr(p, body_ctx);
         if (*out_body == NULL)
             return false;

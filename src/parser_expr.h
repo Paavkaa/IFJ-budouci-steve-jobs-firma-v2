@@ -12,8 +12,16 @@ Autori: xpytlia00 - Adam Pytlik
 #include <stdbool.h>
 #include <stddef.h>
 
+/* Name of the N_IDENT that represents the Unit literal, no source
+   identifier can carry it, so it is unambiguous for the later phases */
+#define UNIT_LITERAL_NAME "()"
+
+/* Lookahead capacity; the structural grammar decides on one token and on
+   NEWLINE followed by ELSE, the spare slots are headroom for future rules */
 #define LOOKAHEAD_CAP 4
 
+/* Parser state: error code, normalized-token lookahead window and the
+   indentation bookkeeping the grammar guards need */
 typedef struct
 {
     int code; /* 0 = ok, 1 = lexical, 2 = syntax, 99 = internal */
@@ -34,10 +42,13 @@ typedef struct
     int indent_depth;
 } Parser;
 
+/* Context switches of the expression parser for the contextual identifiers of
+   the for-head, both stop only at a complete expression */
 typedef struct
 {
     bool stop_at_range_op; /* stops at contextual "to" / "until" */
     bool stop_at_by;       /* stops at contextual "by" */
+    bool stop_at_if;       /* stops at a guard <guard> after the expression */
 } ExprContext;
 
 /* Shared token-stream and AST helpers (implemented in parser.c) */
