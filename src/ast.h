@@ -12,73 +12,128 @@ Autori: xpytlia00 - Adam Pytlik
 #include <stddef.h>
 #include <stdint.h>
 
+/**
+ * @file
+ * @brief Syntax tree of the translated program: node types plus the arena
+ *        allocator the parser builds them from.
+ *
+ * The parser fills the tree in, semantic analysis annotates it and code
+ * generation reads it; nobody between those phases frees a piece of it.
+ *
+ * Nodes come from ast_new(), names from ast_strdup(), both out of a private
+ * arena. Nodes and names live in the arena, never free either individually -
+ * the only way memory goes back is ast_release_all(). A caller handed a
+ * Node* or a name therefore never owns it and must not free it.
+ *
+ * The hash table leans on that rule: ht_insert() stores AST name pointers
+ * without copying them, which is safe precisely because the arena outlives
+ * every table built during one translation.
+ *
+ * The shapes here mirror the LL grammar in docs/ll_grammar.md. Enumerator
+ * comments name the extension a kind needs, the implemented set is in
+ * docs/extensions.md.
+ *
+ * @see ht_insert
+ * @see ast_release_all
+ */
+
+/** Types an annotation can name, plus one marker for "not known yet". */
 typedef enum
 {
-    TY_INT,
-    TY_DOUBLE,
-    TY_STRING,
-    TY_UNIT,
-    TY_BOOL,
-    TY_UNKNOWN
+    TY_INT,    /**< Int */
+    TY_DOUBLE, /**< Double */
+    TY_STRING, /**< String */
+    TY_UNIT,   /**< Unit, the type of "no value" */
+    TY_BOOL,   /**< Boolean, a full value type only with BOOLTHEN */
+    TY_UNKNOWN /**< not an IFJ26 type: nothing written, nothing inferred */
 } Type;
+
+/** Range operator of a for-loop generator (the loop is CONTROL-only). */
 typedef enum
 {
-    RANGE_TO,
-    RANGE_UNTIL
+    RANGE_TO,   /**< "to", both bounds included */
+    RANGE_UNTIL /**< "until", the right bound excluded */
 } RangeOp;
+
+/** Source position of a node, for error messages. */
 typedef struct
 {
-    int line, col;
+    int line, col; /**< where the construct starts */
 } Pos;
 
 typedef struct Node Node;
+
+/**
+ * @brief Intrusive singly-linked list of nodes, threaded through Node::next.
+ *
+ * head is the first node, tail the last one, so list_append() is O(1).
+ * An empty list has a NULL head.
+ */
 typedef struct
 {
     Node *head, *tail;
 } List;
 
+/**
+ * @brief Node kinds, grouped the way the union arms in Node are grouped:
+ *        top level, statements, expressions.
+ */
 typedef enum
 {
-    /* top level */
-    N_PROGRAM,
-    N_FUNC_DEF,
-    N_PARAM_LIST,
-    N_ARG_LIST,
-    N_PARAM,
-    N_EXT_BLOCK,
-    N_EXT_METHOD,
+    /** top level */
+    N_PROGRAM,     /**< the whole program: its top-level nodes */
+    N_FUNC_DEF,    /**< function definition, is_main marks @main */
+    N_PARAM_LIST,  /**< one parenthesized group of parameters */
+    N_ARG_LIST,    /**< one parenthesized group of call arguments */
+    N_PARAM,       /**< one parameter: name plus declared type */
+    N_EXT_BLOCK,   /**< extension block, EXTKW only */
+    N_EXT_METHOD,  /**< extension method, EXTKW only */
 
-    /* statements */
-    N_VAR_DEF,
-    N_ASSIGN,
-    N_CALL_STMT,
-    N_EXPR_STMT,
-    N_RETURN_STMT,
-    N_IF_STMT,
-    N_WHILE_STMT,
-    N_FOR_STMT,
-    N_BLOCK,
+    /** statements */
+    N_VAR_DEF,     /**< val/var definition with initializer */
+    N_ASSIGN,      /**< assignment to an existing var */
+    N_CALL_STMT,   /**< call used as a statement */
+    N_EXPR_STMT,   /**< expression statement, value discarded */
+    N_RETURN_STMT, /**< return, value absent for a bare return */
+    N_IF_STMT,     /**< if cond then body else body */
+    N_WHILE_STMT,  /**< while cond do body */
+    N_FOR_STMT,    /**< generator loop with guards, CONTROL only */
+    N_BLOCK,       /**< indented block of statements */
 
-    /* expressions */
-    N_INT_LIT,
-    N_DOUBLE_LIT,
-    N_STRING_LIT,
-    N_BOOL_LIT,
-    N_IDENT,
-    N_BIN_OP,
-    N_UNARY_OP,
-    N_CALL,
-    N_MEMBER,
-    N_IF_EXPR,
-    N_CAST
+    /** expressions */
+    N_INT_LIT,     /**< integer literal */
+    N_DOUBLE_LIT,  /**< double literal */
+    N_STRING_LIT,  /**< string literal */
+    N_BOOL_LIT,    /**< true or false literal, BOOLTHEN only */
+    N_IDENT,       /**< identifier use */
+    N_BIN_OP,      /**< binary operator application */
+    N_UNARY_OP,    /**< unary operator, '!' needs BOOLTHEN */
+    N_CALL,        /**< call as an expression, legal only with FUNEXP */
+    N_MEMBER,      /**< dot member access, VALMEM; EXTKW calls too */
+    N_IF_EXPR,     /**< if used as an expression, CONTROL only */
+    N_CAST         /**< explicit conversion, no grammar rule emits it yet */
 } NodeKind;
 
-/* Nodes and names live in the arena, never free either individually */
+/**
+ * @brief One syntax tree node: a tagged union keyed by kind.
+ *
+ * The anonymous union member matching kind is the only one valid to read;
+ * the others still hold the zeroed allocation. The arms follow the groups
+ * of NodeKind, and a part a construct may leave out (else branch, for-step,
+ * a bare return's value) is NULL.
+ *
+ * Nodes and names live in the arena, never free either individually -
+ * ast_new() carves a node out and only ast_release_all() gives the memory
+ * back, so a node is never freed, only dropped along with the whole arena.
+ * The hash table stores these names without copying them.
+ *
+ * @see ht_insert
+ */
 struct Node
 {
     NodeKind kind;
     Pos pos;
-    Node* next;
+    Node* next; /**< List link, meaningful while the node is in a List */
 
     union
     {
@@ -89,11 +144,11 @@ struct Node
         struct
         {
             const char* name;
-            List param_lists;
-            Type ret_type;
+            List param_lists;   /**< the paren groups, PARAMLISTS */
+            Type ret_type;      /**< valid only with has_ret_type */
             bool has_ret_type;
             Node* body;
-            bool is_main;
+            bool is_main;       /**< an @main annotation was seen */
         } func_def;
         struct
         {
@@ -116,17 +171,17 @@ struct Node
         struct
         {
             const char* name;
-            List param_lists;
-            Type ret_type;
+            List param_lists;   /**< the paren groups, PARAMLISTS */
+            Type ret_type;      /**< valid only with has_ret_type */
             bool has_ret_type;
             Node* body;
         } ext_method;
 
         struct
         {
-            bool is_var;
+            bool is_var;        /**< var rather than val, i.e. mutable */
             const char* name;
-            Type ann_type;
+            Type ann_type;      /**< valid only with has_annotation */
             bool has_annotation;
             Node* init;
         } var_def;
@@ -138,7 +193,7 @@ struct Node
         struct
         {
             const char* name;
-            List arg_lists;
+            List arg_lists;     /**< the argument groups, PARAMLISTS */
         } call_stmt;
         struct
         {
@@ -158,12 +213,12 @@ struct Node
         } while_stmt;
         struct
         {
-            const char* name;
+            const char* name;   /**< control variable */
             Node* from;
             RangeOp range;
             Node* to;
-            Node* step;
-            List guards;
+            Node* step;         /**< the "by" step, only after "to" */
+            List guards;        /**< the if-guards of the generator */
             Node* body;
         } for_stmt;
         struct
@@ -204,13 +259,13 @@ struct Node
         struct
         {
             const char* name;
-            List arg_lists;
+            List arg_lists;     /**< the argument groups, PARAMLISTS */
         } call;
         struct
         {
             Node* receiver;
             const char* name;
-            List arg_lists;
+            List arg_lists;     /**< empty for a VALMEM member */
         } member;
         struct
         {
@@ -224,13 +279,47 @@ struct Node
     };
 };
 
-/* Allocates a zeroed node of its given kind, NULL if allocation fails */
+/**
+ * @brief Allocates a zeroed node of its given kind at line:col.
+ *
+ * @param kind node kind, decides which union member is the valid one
+ * @param line source line the construct starts on
+ * @param col  source column the construct starts on
+ * @return the new node, NULL if allocation fails
+ */
 Node* ast_new(NodeKind kind, int line, int col);
-/* Frees every arena block and resets the allocator */
+
+/**
+ * @brief Frees every arena block and resets the allocator.
+ *
+ * Every Node*, every name from ast_strdup() and every List into the arena
+ * goes dangling here, so nothing may still want the tree afterwards.
+ *
+ * A hash table holding AST names does not own them, but it does read them,
+ * so it has to be released before this.
+ *
+ * @see ht_free, ht_insert
+ */
 void ast_release_all(void);
-/* Appends node, empty list gets both ends set */
+
+/**
+ * @brief Appends node at the end of list, empty list gets both ends set.
+ *
+ * @param list list to append to
+ * @param node node to append; its next link is overwritten, so a node can
+ *             only ever sit in one list
+ */
 void list_append(List* list, Node* node);
-/* Copies s into the arena and returns a copy, NULL if allocation fails */
+
+/**
+ * @brief Copies s into the arena and returns a copy.
+ *
+ * @param s string to copy, NULL passes straight through
+ * @return the copy, NULL if allocation fails
+ *
+ * **beware:** a NULL return means either s was NULL or the allocation
+ * failed, the two are not told apart.
+ */
 char* ast_strdup(const char* s);
 
 #endif // IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_AST_H

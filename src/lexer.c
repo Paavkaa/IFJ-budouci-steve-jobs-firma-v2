@@ -14,21 +14,57 @@ Autori: xtmejvo00 - Vojtech Tmej, xpavelt00 - Tereza Pavelkova
 
 #include "lexer_internal.h"
 
-/* The single instance behind the public API. Zero-initialized by the C
- * runtime, which is what lets lexer_state_init decide to allocate. */
+/**
+ * @file
+ * @brief Lexer implementation: the scanner behind lexer.h and the helpers
+ *        declared in lexer_internal.h.
+ *
+ * One private instance serves the whole translator. lexer_next_token() is
+ * the driver - it runs the INDENT/DEDENT machine and the logical-line
+ * bookkeeping - while the lexer_scan_* helpers each recognise a single
+ * lexeme, always starting at buf[0] with pos == 0 and committing once the
+ * lexeme is final.
+ *
+ * @see lexer.h and lexer_internal.h for the contracts the helpers keep
+ */
+
+/**
+ * @brief The single instance behind the public API.
+ *
+ * Zero-initialized by the C runtime, which is what lets lexer_state_init
+ * decide to allocate.
+ */
 static lexer_t l;
 
 //utils
+/**
+ * @brief Character that may start an identifier.
+ *
+ * @param c character from the stream
+ * @return true for [a-zA-Z_]
+ */
 static bool is_id_start(int c)
 {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 
+/**
+ * @brief Character allowed inside an identifier.
+ *
+ * @param c character from the stream
+ * @return true for [a-zA-Z0-9_]
+ */
 static bool is_id_part(int c)
 {
     return is_id_start(c) || (c >= '0' && c <= '9');
 }
 
+/**
+ * @brief Decimal digit.
+ *
+ * @param c character from the stream
+ * @return true for [0-9]
+ */
 static bool is_digit(int c) { return c >= '0' && c <= '9'; }
 
 
@@ -45,6 +81,18 @@ int lexer_escape_value(int c)
     }
 }
 
+/**
+ * @brief Copy a string body, resolving escapes for the single-quoted form.
+ *
+ * @param body      characters between the delimiters, escapes still there
+ * @param length    their length
+ * @param multiline true for the triple-quoted form, kept verbatim
+ * @return malloc'd NUL-terminated result; decoding only ever shrinks, so
+ *         length + 1 bytes suffice. NULL if allocation fails
+ *
+ * Reached only after the scanner accepted every escape, so
+ * lexer_escape_value() cannot return EOF here (asserted).
+ */
 char* decode(const char* body, size_t length, bool multiline)
 {
     char* out = malloc(length + 1); /* decoding only ever shrinks */
@@ -132,7 +180,16 @@ void lexer_cleanup(void)
     lexer_state_cleanup(&l);
 }
 
-/* Consumes blanks and commits them, so pos == 0 holds for every scanner. */
+/**
+ * @brief Consumes blanks and commits them, so pos == 0 holds for every
+ *        scanner.
+ *
+ * Blanks here are spaces, tabs and CRs (CR tolerated ahead of a LF). The
+ * leading spaces of a line that has not started yet are counted into
+ * line_indent, the indentation the INDENT/DEDENT machine compares. A tab
+ * among those leading blanks, on a line that carries content, is a
+ * lexical error.
+ */
 static void skip_blanks(lexer_t* lexer)
 {
     bool measure = lexer->line_start && lexer->col == 1;
@@ -614,6 +671,13 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
     lexer_commit(lexer);
 }
 
+/**
+ * @brief Read a single-quoted body up to the closing quote.
+ *
+ * @param lexer state positioned inside the quotes
+ * @return true at the closing quote; false on a newline, at EOF, or on an
+ *         escape lexer_escape_value() does not know
+ */
 static bool scan_single_quoted(lexer_t* lexer)
 {
     for (;;)
@@ -629,6 +693,15 @@ static bool scan_single_quoted(lexer_t* lexer)
     }
 }
 
+/**
+ * @brief Read a triple-quoted body up to three consecutive quotes.
+ *
+ * Newlines and backslashes are ordinary content here; only EOF without a
+ * closing delimiter fails.
+ *
+ * @param lexer state positioned inside the quotes
+ * @return true after consuming the closing delimiter, false at EOF
+ */
 static bool scan_triple_quoted(lexer_t* lexer)
 {
     for (;;)
@@ -683,6 +756,14 @@ void lexer_scan_string(lexer_t* lexer, token_t* token)
     lexer_commit(lexer);
 }
 
+/**
+ * @brief Match the exact annotation "\@main" and commit it.
+ *
+ * @param lexer state positioned at the '@'
+ * @param token receives TOKEN_AT_MAIN with attr.str NULL
+ * @return true on the annotation; false sets lexer->error - the lexeme
+ *         must spell it out completely and not be glued to an identifier
+ */
 static bool scan_at_main(lexer_t* lexer, token_t* token)
 {
     static const char annotation[] = "@main";
@@ -883,7 +964,8 @@ lexer_skip_t lexer_skip_line_end(lexer_t* lexer)
 
         if (indent <= lexer->logical_line_indent)
         {
-            lexer->error = LEXER_LEX_ERROR; // Check correct error number - spec. doesn't say it
+            // Check correct error number - spec. doesn't say it
+            lexer->error = LEXER_LEX_ERROR;
             return LEXER_SKIP_ERROR;
         }
 

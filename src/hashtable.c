@@ -9,8 +9,31 @@ Autori: xtmejvo00 - Vojtech Tmej
 #include <stdlib.h>
 #include <string.h>
 
-/* Slot state. SLOT_EMPTY is deliberately zero, so a calloc'd slot array is
- * correctly empty already and nothing has to be walked after allocation. */
+/**
+ * @file
+ * @brief Open-addressing hash table - the implementation of the ADT declared
+ *        in hashtable.h.
+ *
+ * FNV-1a 32-bit hash, linear probing with step 1, prime capacities taken
+ * from a static table, and an empty / occupied / tombstone state per slot.
+ * ht_probe holds the one probing loop every operation runs on, ht_rehash is
+ * the single growth path, and over_load_factor is the 0.7 rule counting
+ * tombstones in: a tombstone still has to be crossed by a probe looking for
+ * a key stored behind it, so a table full of them would turn lookups into a
+ * linear walk unless the threshold weighed them like live entries. For the
+ * same reason ht_delete marks a slot deleted instead of clearing it - an
+ * empty slot stops a probe and would leave the keys further along the same
+ * collision chain unreachable.
+ *
+ * @see hashtable.h for the interface contract the callers rely on
+ */
+
+/**
+ * @brief Per-slot state, the field that decides how ht_probe treats a slot.
+ *
+ * SLOT_EMPTY is deliberately zero, so a calloc'd slot array is correctly
+ * empty already and nothing has to be walked after allocation.
+ */
 typedef enum SlotState
 {
     SLOT_EMPTY = 0,
@@ -18,43 +41,66 @@ typedef enum SlotState
     SLOT_TOMBSTONE
 } SlotState;
 
+/** @brief One slot of the array: the pair plus the state ht_probe reads. */
 typedef struct Slot
 {
-    const char* key; //  not owned, the table neither copies nor frees it
-    void* value;     //  owned if free_value != NULL
+    const char* key; /**< not owned, the table neither copies nor frees it */
+    void* value;     /**< owned if free_value != NULL */
     SlotState state;
 } Slot;
 
+/**
+ * @brief The concrete type behind the opaque Hashtable handle of
+ *        hashtable.h.
+ */
 struct Hashtable
 {
-    Slot* slots;            // own allocation: growth swaps out just this array
+    /** own allocation: growth swaps out just this array */
+    Slot* slots;
     size_t capacity;
-    size_t count;           //  live entries (SLOT_OCCUPIED)
-    size_t tombstones;      //  deleted slots (SLOT_TOMBSTONE)
-    HtValueFree free_value; //  may be NULL
+    size_t count;           /**< live entries (SLOT_OCCUPIED) */
+    size_t tombstones;      /**< deleted slots (SLOT_TOMBSTONE) */
+    HtValueFree free_value; /**< may be NULL */
 };
 
-/* Max load factor 0.7, kept as a fraction so the threshold stays integer
- * arithmetic and no float enters the translator. */
+/**
+ * @brief Max load factor 0.7, kept as a fraction so the threshold stays
+ *        integer arithmetic and no float enters the translator.
+ *
+ * Numerator; the denominator is HT_LOAD_DEN, the test itself is
+ * over_load_factor.
+ */
 #define HT_LOAD_NUM 7
+/** @brief Denominator paired with HT_LOAD_NUM. */
 #define HT_LOAD_DEN 10
 
-/* Table capacities. Each is the first prime above twice the previous one. A
- * prime does not make the probe complete - linear probing with step 1 walks
- * every slot at any capacity. The point is that hash % capacity with a prime
- * takes the whole 32-bit word into account, where a power of two would leave
- * only the low bits. FNV-1a avalanches decently, so this is insurance that
- * costs nothing.
- * The last entry is a ceiling an IFJ26 program will not reach in practice. */
+/**
+ * @brief Table capacities. Each is the first prime above twice the previous
+ *        one.
+ *
+ * A prime does not make the probe complete - linear probing with step 1
+ * walks every slot at any capacity. The point is that hash % capacity with
+ * a prime takes the whole 32-bit word into account, where a power of two
+ * would leave only the low bits. FNV-1a avalanches decently, so this is
+ * insurance that costs nothing.
+ * The last entry is a ceiling an IFJ26 program will not reach in practice.
+ */
 static const size_t ht_primes[] = {13,   29,   59,   127,   257,   521,  1049,
                                    2099, 4201, 8419, 16843, 33703, 67409};
 
+/** @brief Number of entries in ht_primes. */
 #define HT_PRIME_COUNT (sizeof ht_primes / sizeof ht_primes[0])
 
-/* First capacity in the table above `capacity`, 0 past the ceiling, which
- * ht_insert turns into HT_ERR_INTERNAL. Deliberately not an assert: with
- * NDEBUG it would vanish and nothing would then stop the zero from being
- * used as a divisor. */
+/**
+ * @brief First capacity in the table above `capacity`.
+ *
+ * @param capacity capacity to grow from
+ * @retval 0    past the ceiling, which ht_insert turns into HT_ERR_INTERNAL
+ * @retval >0   the next prime capacity
+ *
+ * Deliberately not an assert: with NDEBUG it would vanish and nothing would
+ * then stop the zero from being used as a divisor.
+ */
 static size_t next_prime(size_t capacity)
 {
     for (size_t i = 0; i < HT_PRIME_COUNT; i++)
@@ -67,34 +113,48 @@ static size_t next_prime(size_t capacity)
     return 0;
 }
 
+/** @brief "no slot" marker for the indexes of Probe. */
 #define HT_NO_INDEX SIZE_MAX
 
-/* How a probe ended.
- *   PROBE_FOUND      index is the slot the key sits in
- *   PROBE_EMPTY      key absent, index is the empty slot the probe stopped on
- *   PROBE_EXHAUSTED  key absent and all capacity slots were walked, index is
- *                    HT_NO_INDEX */
+/**
+ * @brief How a probe ended, the end field of Probe.
+ */
 typedef enum ProbeEnd
 {
+    /** index is the slot the key sits in */
     PROBE_FOUND,
+    /** key absent, index is the empty slot the probe stopped on */
     PROBE_EMPTY,
+    /** key absent and all capacity slots were walked, index is HT_NO_INDEX */
     PROBE_EXHAUSTED
 } ProbeEnd;
 
+/** @brief Outcome of one ht_probe run: why it stopped and where. */
 typedef struct Probe
 {
     ProbeEnd end;
     size_t index;
-    /* first tombstone the probe passed, else HT_NO_INDEX */
+    /** first tombstone the probe passed, else HT_NO_INDEX */
     size_t first_tombstone;
 } Probe;
 
-/* The one probing loop, shared by lookup, insert and delete. Returns indexes
- * rather than pointers, so a const Hashtable* is enough and a caller holding
- * a non-const table reaches into its own array by index.
- * The probe stops only on an empty slot or on the key itself, a tombstone is
- * always skipped. strcmp runs for SLOT_OCCUPIED only - key must not be read
- * on an empty slot or a tombstone. */
+/**
+ * @brief The one probing loop, shared by lookup, insert and delete.
+ *
+ * Linear probing with step 1 from ht_hash(key) % capacity. The probe stops
+ * only on an empty slot or on the key itself, a tombstone is always skipped.
+ * Returns indexes rather than pointers, so a const Hashtable* is enough and
+ * a caller holding a non-const table reaches into its own array by index.
+ * strcmp runs for SLOT_OCCUPIED only - key must not be read on an empty slot
+ * or a tombstone.
+ *
+ * @param table table to probe
+ * @param key   identifier name to look for
+ * @return how the walk ended, where it stopped, and the first tombstone it
+ *         passed (ProbeEnd, Probe). Never more than capacity slots are
+ *         walked: a table with no empty slot left reports PROBE_EXHAUSTED
+ *         with index HT_NO_INDEX instead of looping forever
+ */
 static Probe ht_probe(const Hashtable* table, const char* key)
 {
     Probe probe = {PROBE_EXHAUSTED, HT_NO_INDEX, HT_NO_INDEX};
@@ -137,12 +197,21 @@ static Probe ht_probe(const Hashtable* table, const char* key)
     return probe;
 }
 
-/* Puts key and value into a fresh array that holds nothing but empty slots.
+/**
+ * @brief Puts key and value into a fresh array that holds nothing but empty
+ *        slots.
+ *
  * No duplicate, threshold or tombstone handling: the keys come from the
- * previous table, so they are unique already. ht_insert must not do this job,
- * it would re-check the threshold and grow recursively mid-growth.
- * The loop always ends: ht_rehash only calls it with a capacity above count,
- * so at least one empty slot exists. */
+ * previous table, so they are unique already. ht_insert must not do this
+ * job, it would re-check the threshold and grow recursively mid-growth.
+ * The loop always ends: ht_rehash only calls it with a capacity above
+ * count, so at least one empty slot exists.
+ *
+ * @param slots    fresh array, every slot SLOT_EMPTY
+ * @param capacity slots in slots
+ * @param key      key to store, not copied
+ * @param value    value to store
+ */
 static void ht_insert_fresh(Slot* slots, size_t capacity, const char* key,
                             void* value)
 {
@@ -161,13 +230,22 @@ static void ht_insert_fresh(Slot* slots, size_t capacity, const char* key,
     slots[i].state = SLOT_OCCUPIED;
 }
 
-/* Moves the live entries into a new array of `new_capacity` slots. The same
- * function serves growth (bigger capacity) and clearing out the tombstones
- * (same capacity).
- * The new array is allocated before the old one is freed, so a failed calloc
- * returns false and leaves the table exactly as it was.
- * Only slots are copied. A stored void* travels as a pointer, so the data it
- * points at stays where it is. */
+/**
+ * @brief Moves the live entries into a new array of `new_capacity` slots.
+ *
+ * The same function serves growth (bigger capacity) and clearing out the
+ * tombstones (same capacity). The new array is allocated before the old one
+ * is freed, so a failed calloc returns false and leaves the table exactly as
+ * it was. Only slots are copied. A stored void* travels as a pointer, so
+ * the data it points at stays where it is.
+ *
+ * @param table        table to rebuild
+ * @param new_capacity slots in the new array, equal to the current capacity
+ *                     when only tombstones are being cleared
+ * @retval true  the array was swapped, tombstones are gone and count is
+ *               unchanged - every live entry moved and nothing else did
+ * @retval false allocation failed, the table is left exactly as it was
+ */
 static bool ht_rehash(Hashtable* table, size_t new_capacity)
 {
     Slot* new_slots = calloc(new_capacity, sizeof *new_slots);
@@ -189,7 +267,7 @@ static bool ht_rehash(Hashtable* table, size_t new_capacity)
     table->slots = new_slots;
     table->capacity = new_capacity;
     table->tombstones = 0;
-    /* count is unchanged: every live entry moved and nothing else did. */
+    /** count is unchanged: every live entry moved and nothing else did. */
 
     return true;
 }
@@ -238,7 +316,17 @@ void ht_free(Hashtable* table)
     free(table);
 }
 
-/* Is `used` slots at capacity `capacity` already past the threshold? */
+/**
+ * @brief Is `used` slots at capacity `capacity` already past the threshold?
+ *
+ * Integer test for a load factor above HT_LOAD_NUM / HT_LOAD_DEN, written
+ * with multiplies so no division rounds and no float is involved.
+ *
+ * @param used     slots counted in, live entries plus tombstones wherever
+ *                 the caller weighs tombstones as load
+ * @param capacity slots in the table
+ * @return true if the load factor is above the threshold
+ */
 static bool over_load_factor(size_t used, size_t capacity)
 {
     return used * HT_LOAD_DEN > capacity * HT_LOAD_NUM;
@@ -248,7 +336,7 @@ HtResult ht_insert(Hashtable* table, const char* key, void* value)
 {
     Probe probe = ht_probe(table, key);
 
-    /* Duplicate: the stored value stays, `value` is still the caller's and
+    /** Duplicate: the stored value stays, `value` is still the caller's and
      * the table does not free it. A refused insert does not make the table
      * any bigger, which is why this comes before the threshold. */
     if (probe.end == PROBE_FOUND)
@@ -256,13 +344,13 @@ HtResult ht_insert(Hashtable* table, const char* key, void* value)
         return HT_DUPLICATE;
     }
 
-    /* Tombstones count towards the threshold too, they lengthen a probe
+    /** Tombstones count towards the threshold too, they lengthen a probe
      * just as live entries do. */
     if (over_load_factor(table->count + table->tombstones + 1, table->capacity))
     {
         size_t new_capacity = table->capacity;
 
-        /* Past the threshold on live entries alone means real growth is
+        /** Past the threshold on live entries alone means real growth is
          * needed. Otherwise it is the tombstones doing it and a rehash at
          * the same capacity is enough. */
         if (over_load_factor(table->count + 1, table->capacity))
@@ -270,27 +358,27 @@ HtResult ht_insert(Hashtable* table, const char* key, void* value)
             new_capacity = next_prime(table->capacity);
             if (new_capacity == 0)
             {
-                return HT_ERR_INTERNAL; /* ceiling of the prime table */
+                return HT_ERR_INTERNAL; /**< ceiling of the prime table */
             }
         }
 
         if (!ht_rehash(table, new_capacity))
         {
-            return HT_ERR_INTERNAL; /* table left unchanged */
+            return HT_ERR_INTERNAL; /**< table left unchanged */
         }
 
-        /* The indexes from the first probe are stale after a rehash. */
+        /** The indexes from the first probe are stale after a rehash. */
         probe = ht_probe(table, key);
     }
 
-    /* Unreachable while the load factor holds; getting here means the
+    /** Unreachable while the load factor holds; getting here means the
      * table's invariant is broken. */
     if (probe.end == PROBE_EXHAUSTED)
     {
         return HT_ERR_INTERNAL;
     }
 
-    /* PROBE_EMPTY: the probe reached an empty slot, so the key is certainly
+    /** PROBE_EMPTY: the probe reached an empty slot, so the key is certainly
      * not in the chain. Only now is it safe to recycle the first tombstone
      * the probe passed. Writing into it the moment it was seen could store
      * the same key twice, since it might sit further along the chain. */
@@ -328,7 +416,7 @@ bool ht_delete(Hashtable* table, const char* key)
 {
     Probe probe = ht_probe(table, key);
 
-    /* Key absent: neither the table nor the counters change. */
+    /** Key absent: neither the table nor the counters change. */
     if (probe.end != PROBE_FOUND)
     {
         return false;
@@ -341,13 +429,13 @@ bool ht_delete(Hashtable* table, const char* key)
         table->free_value(slot->value);
     }
 
-    /* Always a tombstone, never SLOT_EMPTY. An empty slot stops a probe, so
+    /** Always a tombstone, never SLOT_EMPTY. An empty slot stops a probe, so
      * mid-chain it would make the keys behind it unreachable. */
     slot->state = SLOT_TOMBSTONE;
 
-    /* A probe reads neither key nor value on a tombstone. Clearing them just
-     * means future code would trip over NULL instead of using freed memory.
-     * value is cleared only after free_value has run. */
+    /** A probe reads neither key nor value on a tombstone. Clearing them
+     * just means future code would trip over NULL instead of using freed
+     * memory. value is cleared only after free_value has run. */
     slot->key = NULL;
     slot->value = NULL;
 
@@ -367,15 +455,21 @@ size_t ht_capacity(const Hashtable* table)
     return table->capacity;
 }
 
-/* FNV-1a, 32 bit: offset basis 2166136261, prime 16777619. Chosen for the
- * keys this table gets - identifiers, so short strings. One XOR and one
- * multiply per byte, no tables and no state between calls. The XOR before the
- * multiply is what sets it apart from FNV-1 and spreads short keys better.
+/**
+ * @brief The hash function of the table: FNV-1a, 32 bit.
+ *
+ * Offset basis 2166136261, prime 16777619. Chosen for the keys this table
+ * gets - identifiers, so short strings. One XOR and one multiply per byte,
+ * no tables and no state between calls. The XOR before the multiply is what
+ * sets it apart from FNV-1 and spreads short keys better.
  * Bytes are read as unsigned char so that values above 0x7F do not
- * sign-extend - string literals may carry UTF-8. Overflow on the multiply is
- * defined wraparound for uint32_t, not undefined behaviour.
- * Returns the hash before the reduction modulo the capacity; that is the
- * caller's job (see hashtable.h). */
+ * sign-extend - string literals may carry UTF-8. Overflow on the multiply
+ * is defined wraparound for uint32_t, not undefined behaviour.
+ *
+ * @param key identifier name to hash
+ * @return the hash before the reduction modulo the capacity; that is the
+ *         caller's job (see hashtable.h)
+ */
 uint32_t ht_hash(const char* key)
 {
     uint32_t hash = 2166136261u;
@@ -411,7 +505,7 @@ bool ht_next(const Hashtable* table, size_t* cursor, const char** key,
         }
     }
 
-    /* Done. The cursor parks on capacity, so the next call returns false
+    /** Done. The cursor parks on capacity, so the next call returns false
      * right away instead of walking the array a second time. */
     *cursor = table->capacity;
     return false;
