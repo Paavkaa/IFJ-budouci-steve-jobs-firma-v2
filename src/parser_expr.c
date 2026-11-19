@@ -876,27 +876,8 @@ Node* parser_parse_expr(Parser* p, ExprContext ctx)
             break;
 
         case '-':
-            /*
-            Two operands side by side: the expression is complete and the next
-            token belongs to the enclosing construct. The lexer reports no
-            NEWLINE between a DEDENT and the token after it, so this is how an
-            expression whose operand ended in a block stops. A same-line
-            violation still fails in the caller, which demands a separator next.
-            */
-            if (open_parens == 0 && shifted == SYM_ID &&
-                (highest == SYM_ID || highest == SYM_RPAR))
-            {
-                if (!reduce(p, &stack))
-                    return parse_expr_cleanup(&stack, NULL);
-                if (stack.len != 2 || top(&stack).kind != IT_NONTERM)
-                {
-                    parser_set_error(p, 2);
-                    return parse_expr_cleanup(&stack, NULL);
-                }
-                result = top(&stack).node;
-                return parse_expr_cleanup(&stack, result);
-            }
-            /* Any other empty cell: a construct the grammar does not allow */
+            /* Empty cell: a construct the grammar does not allow. R1 of
+               docs/precedencni_tabulka.md - every empty cell is error 2. */
             parser_set_error(p, 2);
             return parse_expr_cleanup(&stack, NULL);
 
