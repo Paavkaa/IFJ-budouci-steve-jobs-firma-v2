@@ -86,7 +86,7 @@ namespace
                   (std::vector<token_type_t>{
                       TOKEN_VAL, TOKEN_ID, TOKEN_ASSIGN,
                       TOKEN_INT_LIT, TOKEN_PLUS,
-                      TOKEN_INT_LIT, TOKEN_EOF
+                      TOKEN_INT_LIT, TOKEN_NEWLINE, TOKEN_EOF
                   }));
     }
 
@@ -95,7 +95,7 @@ namespace
         EXPECT_EQ(Lex("\"ahoj\" 1.5e2"),
                   (std::vector<token_type_t>{
                       TOKEN_STRING_LIT, TOKEN_DOUBLE_LIT,
-                      TOKEN_EOF
+                      TOKEN_NEWLINE, TOKEN_EOF
                   }));
     }
 
@@ -104,7 +104,7 @@ namespace
     {
         EXPECT_EQ(Lex(".5 ."), (std::vector<token_type_t>{
                       TOKEN_DOUBLE_LIT,
-                      TOKEN_DOT, TOKEN_EOF
+                      TOKEN_DOT, TOKEN_NEWLINE, TOKEN_EOF
                   }));
     }
 
@@ -115,14 +115,14 @@ namespace
         EXPECT_EQ(Lex("a / b // c"),
                   (std::vector<token_type_t>{
                       TOKEN_ID, TOKEN_DIV, TOKEN_ID,
-                      TOKEN_EOF
+                      TOKEN_NEWLINE, TOKEN_EOF
                   }));
     }
 
     TEST_F(NextTokenTest, BlockCommentSeparatesTokens)
     {
         EXPECT_EQ(Lex("a /* c */ b"),
-                  (std::vector<token_type_t>{TOKEN_ID, TOKEN_ID, TOKEN_EOF}));
+                  (std::vector<token_type_t>{TOKEN_ID, TOKEN_ID, TOKEN_NEWLINE, TOKEN_EOF}));
     }
 
     // Regression: a line comment leaves its LF in the stream, so the skip layer
@@ -130,7 +130,7 @@ namespace
     TEST_F(NextTokenTest, ConsecutiveLineComments)
     {
         EXPECT_EQ(Lex("// a\n// b\nx"),
-                  (std::vector<token_type_t>{TOKEN_ID, TOKEN_EOF}));
+                  (std::vector<token_type_t>{TOKEN_ID, TOKEN_NEWLINE, TOKEN_EOF}));
     }
 
     // --- status (#27) --------------------------------------------------------

@@ -236,6 +236,14 @@ token_t lexer_next_token(void)
     int c = lexer_peek_char(&l, 1);
     if (c == EOF)
     {
+        if (l.paren_depth == 0 && l.line_has_token)
+        {
+            l.line_has_token = false;
+            l.line_start = true;
+            token.type = TOKEN_NEWLINE;
+            return token;
+        }
+
         if (l.indent_depth > 1)
         {
             l.pending_dedent = (int)(l.indent_depth - 2);
