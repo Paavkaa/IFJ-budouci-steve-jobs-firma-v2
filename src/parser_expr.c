@@ -315,6 +315,8 @@ static const rule_t* match_rule(const item_t* handle, size_t len)
     return NULL;
 }
 
+static Node* parse_members(Parser* p, Node* expr);
+
 static bool reduce(Parser* p, stack_t* stack)
 {
     const size_t mark = find_mark(stack);
@@ -555,12 +557,8 @@ static Node* parse_atom(Parser* p)
 Parses one operand: an atom followed by any postfix chain of '.member' and
 '(...)' argument groups ('x.length', 'x.plus(12)', 'x.foo()(1)').
 */
-static Node* parse_operand(Parser* p)
+static Node* parse_members(Parser* p, Node* expr)
 {
-    Node* expr = parse_atom(p);
-    if (expr == NULL)
-        return NULL;
-
     while (p->code == 0 && parser_peek(p, 0).type == TOKEN_DOT)
     {
         token_t dot = parser_consume(p);
@@ -589,6 +587,15 @@ static Node* parse_operand(Parser* p)
     }
 
     return expr;
+}
+
+/* Parses one operand: an atom followed by its postfix member chain */
+static Node* parse_operand(Parser* p)
+{
+    Node* atom = parse_atom(p);
+    if (atom == NULL)
+        return NULL;
+    return parse_members(p, atom);
 }
 
 /*
@@ -789,6 +796,34 @@ Node* parser_parse_expr(Parser* p, ExprContext ctx)
         if (p->code != 0)
         {
             return parse_expr_cleanup(&stack, NULL);
+        }
+
+        /*
+        A member chain on a reduced operand: '(a + b).toString' and
+        '(1.2345).toString'. The dot is not a terminal of the
+        table, so it is handled here: finish the operand by reducing it to a
+        single E, then attach the chain to that E and carry on. Rule 2 leaves no
+        node for the parentheses, which is why this cannot live in
+        parse_operand() - that one only ever sees an atom.
+        */
+        if (!expect_operand && open_parens == 0 &&
+            parser_peek(p, 0).type == TOKEN_DOT)
+        {
+            while (highest_terminal(&stack).sym != SYM_DOLLAR)
+            {
+                if (!reduce(p, &stack))
+                    return parse_expr_cleanup(&stack, NULL);
+            }
+            if (stack.len != 2 || top(&stack).kind != IT_NONTERM)
+            {
+                parser_set_error(p, 2);
+                return parse_expr_cleanup(&stack, NULL);
+            }
+            Node* receiver = parse_members(p, top(&stack).node);
+            if (receiver == NULL)
+                return parse_expr_cleanup(&stack, NULL);
+            stack.items[stack.len - 1].node = receiver;
+            continue;
         }
 
         bool at_end;
