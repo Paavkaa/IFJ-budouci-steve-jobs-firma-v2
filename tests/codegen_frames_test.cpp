@@ -164,8 +164,8 @@ TEST_F(FramesTest, AssignmentToUndefinedVariableIsAnInternalError) {
 }
 
 TEST_F(FramesTest, UnknownFunctionIsAnInternalError) {
-    // Built-in functions come with their own issues (#61-#65).
-    Output out = Generate(Program({Main("run", Block({CallStmt("print")}))}));
+    // Neither a user function nor a built-in one.
+    Output out = Generate(Program({Main("run", Block({CallStmt("nope")}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
