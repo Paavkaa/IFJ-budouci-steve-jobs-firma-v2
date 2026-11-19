@@ -98,6 +98,193 @@ bool sem_assignable(Type target, Type src)
     return target == TY_DOUBLE && src == TY_INT;
 }
 
+/* --- the first pass: signatures (#42) --- */
+
+/* The parameter at index, counted across all the lists of the function;
+ * NULL past the last one */
+static const Node* param_at(const List* lists, size_t index)
+{
+    for (const Node* list = lists->head; list != NULL; list = list->next)
+    {
+        for (const Node* param = list->param_list.params.head; param != NULL;
+             param = param->next)
+        {
+            if (index == 0)
+                return param;
+            index--;
+        }
+    }
+    return NULL;
+}
+
+/*
+Parameter names have to be unique across all the lists of one function
+(PARAMLISTS, Spec 5.10, p.17). A function has a handful of parameters in
+practice, so comparing each with each is cheaper and plainer than a helper
+table.
+*/
+static bool check_param_names(Sem* s, const List* lists)
+{
+    for (size_t i = 0;; i++)
+    {
+        const Node* a = param_at(lists, i);
+        if (a == NULL)
+            return true;
+        if (!sem_is_value_type(a->param.type))
+            return sem_fail(s, SEM_ERR_TYPE, a->pos,
+                            "a parameter cannot have type %s",
+                            sem_type_name(a->param.type));
+        for (size_t j = i + 1;; j++)
+        {
+            const Node* b = param_at(lists, j);
+            if (b == NULL)
+                break;
+            if (strcmp(a->param.name, b->param.name) == 0)
+                return sem_fail(s, SEM_ERR_REDEFINED, b->pos,
+                                "parameter %s is defined twice", b->param.name);
+        }
+    }
+}
+
+/*
+The field in which a definition holds its body. The address is returned, not
+the body itself: a one line body may be replaced by a conversion, and that
+has to show up in the AST codegen reads - the record in the table is only the
+way to get there (#49).
+*/
+static Node** fn_body(SymFunc* fn)
+{
+    if (fn->def->kind == N_FUNC_DEF)
+        return &fn->def->func_def.body;
+    return &fn->def->ext_method.body;
+}
+
+/* Builds a SymFunc out of the definition and inserts it into the table;
+ * recv is the N_PARAM node of the receiver for an extension method, else
+ * NULL */
+static bool collect_signature(Sem* s, Node* def, const Node* recv)
+{
+    SymFunc fn = {0};
+    if (def->kind == N_FUNC_DEF)
+    {
+        fn.name = def->func_def.name;
+        fn.param_lists = &def->func_def.param_lists;
+        fn.has_ret_type = def->func_def.has_ret_type;
+        fn.ret_type = TY_UNKNOWN;
+        if (fn.has_ret_type)
+            fn.ret_type = def->func_def.ret_type;
+        fn.is_main = def->func_def.is_main;
+        fn.def = def;
+    }
+    else if (def->kind == N_EXT_METHOD && recv != NULL)
+    {
+        fn.name = def->ext_method.name;
+        fn.param_lists = &def->ext_method.param_lists;
+        fn.has_ret_type = def->ext_method.has_ret_type;
+        fn.ret_type = TY_UNKNOWN;
+        if (fn.has_ret_type)
+            fn.ret_type = def->ext_method.ret_type;
+        fn.def = def;
+        fn.is_method = true;
+        fn.receiver = recv->param.type;
+        fn.recv = recv;
+    }
+    else
+    {
+        return sem_fail(s, SEM_ERR_INTERNAL, def->pos,
+                        "node %d is not a definition", (int)def->kind);
+    }
+
+    if (*fn_body(&fn) == NULL)
+        return sem_fail(s, SEM_ERR_INTERNAL, def->pos, "%s has no body",
+                        fn.name);
+    if (fn.has_ret_type && !sem_is_value_type(fn.ret_type))
+        return sem_fail(s, SEM_ERR_TYPE, def->pos, "%s cannot return %s",
+                        fn.name, sem_type_name(fn.ret_type));
+    if (!check_param_names(s, fn.param_lists))
+        return false;
+
+    switch (func_table_insert(s->funcs, fn))
+    {
+    case SYMTABLE_OK:
+        return true;
+    case SYMTABLE_ERR_REDEFINED:
+        /* overloading is not supported (Spec 2.3, p.6); for methods the
+         * name is unique only within one receiver type (Spec 5.9, p.16),
+         * which the table itself already tells apart */
+        return sem_fail(s, SEM_ERR_REDEFINED, def->pos, "%s is already defined",
+                        fn.name);
+    default:
+        return sem_fail(s, SEM_ERR_INTERNAL, def->pos, "out of memory");
+    }
+}
+
+/*
+The function marked @main (#46): exactly one, with no parameter and with Unit
+as its result type (Spec 2, p.4). The form without parentheses (PARAMLISTS)
+is allowed - it does satisfy "must have no parameter"; the specification does
+not cover that combination. Their number is reported from here only, so that
+it is not checked in two places.
+*/
+static bool collect_main(Sem* s, Node* def, size_t* count)
+{
+    if (!def->func_def.is_main)
+        return true;
+
+    (*count)++;
+    if (*count > 1)
+        return sem_fail(s, SEM_ERR_REDEFINED, def->pos,
+                        "more than one function is marked @main");
+    if (param_at(&def->func_def.param_lists, 0) != NULL)
+        return sem_fail(s, SEM_ERR_ARGS, def->pos,
+                        "a function marked @main must have no parameter");
+    if (def->func_def.has_ret_type && def->func_def.ret_type != TY_UNIT)
+        return sem_fail(s, SEM_ERR_TYPE, def->pos,
+                        "a function marked @main must return Unit");
+    return true;
+}
+
+static bool collect_signatures(Sem* s, Node* program)
+{
+    size_t mains = 0;
+    for (Node* item = program->program.items.head; item != NULL;
+         item = item->next)
+    {
+        if (item->kind == N_FUNC_DEF)
+        {
+            if (!collect_main(s, item, &mains) ||
+                !collect_signature(s, item, NULL))
+                return false;
+            continue;
+        }
+        if (item->kind != N_EXT_BLOCK)
+            return sem_fail(s, SEM_ERR_INTERNAL, item->pos,
+                            "node %d is not a top level definition",
+                            (int)item->kind);
+
+        /* the receiver takes the form of a single explicitly typed
+         * parameter (Spec 5.9, p.16) */
+        const Node* recv = item->ext_block.receiver;
+        if (recv == NULL || recv->kind != N_PARAM)
+            return sem_fail(s, SEM_ERR_INTERNAL, item->pos,
+                            "extension has no typed receiver");
+        if (!sem_is_value_type(recv->param.type))
+            return sem_fail(s, SEM_ERR_TYPE, recv->pos, "%s cannot be extended",
+                            sem_type_name(recv->param.type));
+        for (Node* method = item->ext_block.methods.head; method != NULL;
+             method = method->next)
+        {
+            if (!collect_signature(s, method, recv))
+                return false;
+        }
+    }
+
+    if (mains == 0)
+        return sem_fail(s, SEM_ERR_UNDEFINED, program->pos,
+                        "no function is marked @main");
+    return true;
+}
+
 int semantic_analyze(Node* program, ScopeStack* scopes)
 {
     if (program == NULL || program->kind != N_PROGRAM || scopes == NULL)
@@ -113,7 +300,7 @@ int semantic_analyze(Node* program, ScopeStack* scopes)
         return SEM_ERR_INTERNAL;
     }
 
-    /* the passes themselves follow, see the comment at the top of the file */
+    collect_signatures(&s, program);
 
     /* the analysis owns the function table, main.c owns the scopes (#40) */
     func_table_free(s.funcs);
