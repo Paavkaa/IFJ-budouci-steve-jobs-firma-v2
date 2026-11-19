@@ -1,81 +1,57 @@
 /*
 Implementace prekladace imperativniho jazyka IFJ26
 Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
-Autori: xpytlia00 - Adam Pytlik, xtmejvo00 - Vojtech Tmej
+Autori: Vojtech Tmej xtmejvo00, xpytlia00 - Adam Pytlik
 */
 
 #ifndef IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
 #define IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
-
 #include "ast.h"
 #include "lexer.h"
-#include <stdbool.h>
-#include <stddef.h>
+#include "parser.h"
 
-/* Name of the N_IDENT that represents the Unit literal, no source
-   identifier can carry it, so it is unambiguous for the later phases */
-#define UNIT_LITERAL_NAME "()"
+/*
+Precedencni analyza jednoho vyrazu. Rozhoduje tabulka v
+docs/precedencni_tabulka.md a pravidla v docs/pravidla_redukce.md.
 
-/* Lookahead capacity; the structural grammar decides on one token and on
-   NEWLINE followed by ELSE, the spare slots are headroom for future rules */
-#define LOOKAHEAD_CAP 4
+Stav parseru (aktualni token, kod chyby, hloubka zavorek) drzi volajici v
+parseru; analyza si ho pujcuje pres parser_peek() a parser_consume() a kod
+chyby zapisuje pres parser_set_error(). Zadny vlastni lexer si nedrzi, takze
+navazujici rekurzivni sestup vidi presne ten token, na kterem analyza
+skoncila.
 
-/* Parser state: error code, normalized-token lookahead window and the
-   indentation bookkeeping the grammar guards need */
-typedef struct
-{
-    int code; /* 0 = ok, 1 = lexical, 2 = syntax, 99 = internal */
+Vraci koren AST vyrazu, pri chybe NULL; kod chyby je v p->code
+(2 syntaxe, 99 alokace - Spec 6, s. 18). Token za vyrazem zustava
+nezkonzumovany a patri volajicimu. */
+Node* parser_parse_expr(Parser* p, ExprContext ctx);
 
-    /* Circular lookahead buffer of normalized tokens */
-    token_t buf[LOOKAHEAD_CAP];
-    size_t head;
-    size_t count;
+/* True pro token, kterym muze vyraz zacit; pouziva ho strukturalni parser,
+   kdyz rozhoduje, zda radek nebo blok pokracuje. */
+bool parser_can_start_expr(token_type_t t);
 
-    /* Lexer EOF line-normalization state */
-    bool has_line_tokens;
-    bool has_pending_raw;
-    token_t pending_raw;
-
-    /* Context-sensitive grammar guards */
-    bool at_logical_line_start;
-    bool last_consumed_dedent;
-    int indent_depth;
-} Parser;
-
-/* Context switches of the expression parser for the contextual identifiers of
-   the for-head, both stop only at a complete expression */
-typedef struct
-{
-    bool stop_at_range_op; /* stops at contextual "to" / "until" */
-    bool stop_at_by;       /* stops at contextual "by" */
-    bool stop_at_if;       /* stops at a guard <guard> after the expression */
-} ExprContext;
-
-/* Shared token-stream and AST helpers (implemented in parser.c) */
+/* Sdilene pomocne funkce pro proud tokenu a AST, implementovane v parser.c,
+   analyza vyuziva lookahead volajiciho namisto vlastni pozice v lexeru */
 void parser_set_error(Parser* p, int code);
-void parser_free_token_payload(token_t* tok);
 token_t parser_peek(Parser* p, size_t offset);
 token_t parser_consume(Parser* p);
 bool parser_expect(Parser* p, token_type_t expected, token_t* out_tok);
 char* parser_take_arena_string(Parser* p, token_t* tok);
 Node* parser_make_node(Parser* p, NodeKind kind, Pos pos);
 
-/* Structural if-expression hook (implemented in parser.c) */
+/* Strukturalni hook pro if jako vyraz: vyrazove jadro si ho pujcuje z
+   parser.c, protoze if ma vlastni vetve a odsazeni (implementuje parser.c) */
 Node* parser_parse_if_expr(Parser* p);
 
-/* Expression parser interface (implemented in parser_expr.c) */
-bool parser_can_start_expr(token_type_t t);
-Node* parser_parse_expr(Parser* p, ExprContext ctx);
-
-/* Releases a Parser whose owner discards it (implemented in parser.c) */
+/* Uvolni Parser, ktery jeho vlastnik zahodi (implementuje parser.c) */
 void parser_release(Parser* p);
 
-/* One-shot entry of the expression parser kept from the standalone version:
-   reads exactly one expression from the current lexer position, returns its
-   AST root and reports the outcome through parse_expr_status().
-   TODO (#36): drop both once every caller goes through parser_parse(). */
+/*
+Jednorazove rozhrani pro testy vyrazoveho jadra (tests/parser_expr_test.cpp),
+ktere si Parser nedrzi. Precte prave jeden vyraz z aktualni pozice lexeru,
+kod vraci pres parse_expr_status() a cokoli jineho nez konec logickeho radku
+nebo konec vstupu je chyba 2.
+*/
 int parse_expr_status(void);
-Node* parse_expr(void);
 Node* parse_expr(void);
 
 #endif // IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H

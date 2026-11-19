@@ -1,254 +1,422 @@
 /*
 Implementace prekladace imperativniho jazyka IFJ26
 Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
-Autori: xpytlia00 - Adam Pytlik
+Autori: Vojtech Tmej xtmejvo00, xpytlia00 - Adam Pytlik
 */
 
 #include "parser_expr.h"
+#include "parser_expr_internal.h"
+
+#include <assert.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
-/*
-Terminals of the expression grammar, in the row/column order of the team's
-precedence table (docs/precedencni_tabulka.md). TERM_NOT, TERM_AND and TERM_OR
-are the BOOLTHEN operators, they take the same place the
-published table gives every other operator of their priority.
-*/
-typedef enum
-{
-    TERM_UPLUS,
-    TERM_UMINUS,
-    TERM_NOT,
-    TERM_MUL,
-    TERM_DIV,
-    TERM_PLUS,
-    TERM_MINUS,
-    TERM_LT,
-    TERM_LEQ,
-    TERM_GT,
-    TERM_GEQ,
-    TERM_EQ,
-    TERM_NEQ,
-    TERM_AND,
-    TERM_OR,
-    TERM_LPAR,
-    TERM_RPAR,
-    TERM_OPERAND,
-    TERM_END,
-    TERM_COUNT
-} TermType;
 
-/*
-Row = terminal nearest the stack top, column = current input symbol:
-'<' shift and open a handle marker, '>' reduce the handle, '=' shift the
-closing parenthesis, '-' is an empty cell of the table and returns error 2.
-The relational and equality levels are not associative, hence the '-' cells
-on their diagonals.
-*/
-static const char precedence[TERM_COUNT][TERM_COUNT + 1] = {
-    "<<<>>>>>>>>>>>><><>", /* +u */
-    "<<<>>>>>>>>>>>><><>", /* -u */
-    "<<<>>>>>>>>>>>><><>", /* !  */
-    "<<<>>>>>>>>>>>><><>", /* *  */
-    "<<<>>>>>>>>>>>><><>", /* /  */
-    "<<<<<>>>>>>>>>><><>", /* +  */
-    "<<<<<>>>>>>>>>><><>", /* -  */
-    "<<<<<<<---->>>><><>", /* <  */
-    "<<<<<<<---->>>><><>", /* <= */
-    "<<<<<<<---->>>><><>", /* >  */
-    "<<<<<<<---->>>><><>", /* >= */
-    "<<<<<<<<<<<-->><><>", /* == */
-    "<<<<<<<<<<<-->><><>", /* != */
-    "<<<<<<<<<<<<<>><><>", /* && */
-    "<<<<<<<<<<<<<<><><>", /* || */
-    "<<<<<<<<<<<<<<<<=<-", /* (  */
-    "--->>>>>>>>>>>>->->", /* )  */
-    "--->>>>>>>>>>>>->->", /* i  */
-    "<<<<<<<<<<<<<<<<-<-", /* $  */
+/* clang-format off */
+/*                    +u  -u  !   *   /   +   -   <   <=  >   >=  ==  !=  &&  ||  (   )   i   $  */
+static const char prec_table[SYM_COUNT][SYM_COUNT + 1] = {
+    /* +u  */ {'<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* -u  */ {'<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* !   */ {'<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* *   */ {'<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* /   */ {'<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* +   */ {'<', '<', '<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* -   */ {'<', '<', '<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* <   */ {'<', '<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* <=  */ {'<', '<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* >   */ {'<', '<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* >=  */ {'<', '<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* ==  */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '-', '-', '>', '>', '<', '>', '<', '>'},
+    /* !=  */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '-', '-', '>', '>', '<', '>', '<', '>'},
+    /* &&  */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '>', '>', '<', '>', '<', '>'},
+    /* ||  */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '>', '<', '>', '<', '>'},
+    /* (   */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '=', '<', '-'},
+    /* )   */ {'-', '-', '-', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '-', '>', '-', '>'},
+    /* i   */ {'-', '-', '-', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '-', '>', '-', '>'},
+    /* $   */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '-', '<', '-'}
 };
+/* clang-format on */
 
-/* Symbol stack entries that are not expression terminals */
-#define STACK_MARKER (-1) /* handle marker inserted by a '<' shift */
-#define STACK_EXPR (-2)   /* reduced <expr> */
+/* clang-format off */
+static const rule_t rules[] = {
+    {1, 1, {{IT_TERM, SYM_ID}}}, /* E -> i */
+    {2, 3, {{IT_TERM, SYM_LPAR}, {IT_NONTERM, 0}, {IT_TERM, SYM_RPAR}}}, /* E -> ( E ) */
+    {3, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_MUL}, {IT_NONTERM, 0}}}, /* E -> E * E */
+    {4, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_DIV}, {IT_NONTERM, 0}}}, /* E -> E / E */
+    {5, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_PLUS}, {IT_NONTERM, 0}}}, /* E -> E + E */
+    {6, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_MINUS}, {IT_NONTERM, 0}}}, /* E -> E - E */
+    {7, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_LT}, {IT_NONTERM, 0}}}, /* E -> E < E */
+    {8, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_LEQ}, {IT_NONTERM, 0}}}, /* E -> E <= E */
+    {9, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_GT}, {IT_NONTERM, 0}}}, /* E -> E > E */
+    {10, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_GEQ}, {IT_NONTERM, 0}}}, /* E -> E >= E */
+    {11, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_EQ}, {IT_NONTERM, 0}}}, /* E -> E == E */
+    {12, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_NEQ}, {IT_NONTERM, 0}}}, /* E -> E != E */
+    {13, 2, {{IT_TERM, SYM_UMINUS}, {IT_NONTERM, 0}}}, /* E -> -u E */
+    {14, 2, {{IT_TERM, SYM_NOT}, {IT_NONTERM, 0}}}, /* E -> ! E (BOOLTHEN) */
+    {15, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_AND}, {IT_NONTERM, 0}}}, /* E -> E && E (BOOLTHEN) */
+    {16, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_OR}, {IT_NONTERM, 0}}}, /* E -> E || E (BOOLTHEN) */
+    {17, 2, {{IT_TERM, SYM_LPAR}, {IT_TERM, SYM_RPAR}}}, /* E -> ( ) : the Unit literal */
+};
+/* clang-format on */
 
-typedef struct
+static bool push(stack_t* stack, item_t item)
 {
-    int sym;         /* TERM_* (>= 0), STACK_MARKER or STACK_EXPR */
-    Node* node;      /* operand or reduced expression */
-    token_type_t op; /* token behind a shifted operator, labels a reduction */
-    Pos pos;         /* source position of a shifted symbol */
-} StackSymbol;
-
-typedef struct
-{
-    StackSymbol* items;
-    size_t count;
-    size_t cap;
-} SymbolStack;
-
-/* Appends one symbol, growing the buffer by doubling, 99 when malloc fails */
-static bool expr_push(Parser* p, SymbolStack* s, StackSymbol sym)
-{
-    if (s->count == s->cap)
+    if (stack->len == stack->cap)
     {
-        size_t cap = s->cap == 0 ? 32 : s->cap * 2;
-        StackSymbol* items = realloc(s->items, cap * sizeof *items);
-        if (items == NULL)
+        size_t new_cap = stack->cap == 0 ? 4 : stack->cap * 2;
+        item_t* new_items = realloc(stack->items, new_cap * sizeof(item_t));
+        if (new_items == NULL)
         {
-            parser_set_error(p, 99);
             return false;
         }
-        s->items = items;
-        s->cap = cap;
+        stack->items = new_items;
+        stack->cap = new_cap;
     }
-    s->items[s->count++] = sym;
+    stack->items[stack->len++] = item;
+
     return true;
 }
 
-/* Index of the terminal nearest the stack top, 0 is the bottom $ */
-static size_t expr_top_terminal(const SymbolStack* s)
+static item_t pop(stack_t* stack)
 {
-    size_t i = s->count;
-    while (i > 0)
-    {
-        i--;
-        if (s->items[i].sym >= 0)
-            return i;
-    }
-    return 0;
+    assert(stack->len > 0);
+
+    item_t item = stack->items[stack->len - 1];
+    stack->len--;
+
+    return item;
 }
 
-/* Index of the handle marker nearest the stack top, s->count when absent */
-static size_t expr_top_marker(const SymbolStack* s)
+static item_t top(const stack_t* stack)
 {
-    size_t i = s->count;
-    while (i > 0)
+    assert(stack->len > 0);
+
+    return stack->items[stack->len - 1];
+}
+
+static item_t highest_terminal(const stack_t* stack)
+{
+    for (size_t i = stack->len; i > 0; i--)
     {
-        i--;
-        if (s->items[i].sym == STACK_MARKER)
-            return i;
+        if (stack->items[i - 1].kind == IT_TERM)
+        {
+            return stack->items[i - 1];
+        }
     }
-    return s->count;
+
+    assert(false);
+    return (item_t){0};
 }
 
 /*
-Inserts a handle marker right after the terminal nearest the stack top, so a
-nonterminal already above that terminal stays above the new marker and is part
+Inserts a handle mark right after the terminal nearest the stack top, so a
+nonterminal already above that terminal stays above the new mark and is part
 of the next handle.
 */
-static bool expr_insert_marker(Parser* p, SymbolStack* s)
+static bool insert_mark(stack_t* stack)
 {
-    size_t at = expr_top_terminal(s) + 1;
-    StackSymbol marker = {STACK_MARKER, NULL, 0, {0, 0}};
+    const item_t mark = {.kind = IT_MARK};
 
-    if (!expr_push(p, s, marker))
-        return false;
-    for (size_t i = s->count - 1; i > at; i--)
-        s->items[i] = s->items[i - 1];
-    s->items[at] = marker;
-    return true;
-}
-
-/*
-Returns the single reduced expression of a finished stack: the only symbols
-left are the bottom $, handle markers of shifts that never opened a handle,
-and exactly one <expr>. NULL when the stack does not have that shape.
-*/
-static Node* expr_accepted(const SymbolStack* s)
-{
-    Node* expr = NULL;
-    for (size_t i = 1; i < s->count; i++)
+    if (top(stack).kind == IT_TERM)
     {
-        if (s->items[i].sym == STACK_MARKER)
-            continue;
-        if (s->items[i].sym != STACK_EXPR || expr != NULL)
-            return NULL;
-        expr = s->items[i].node;
+        return push(stack, mark);
     }
-    return expr;
+
+    const item_t above = pop(stack);
+    const bool ok = push(stack, mark) && push(stack, above);
+    return ok;
 }
 
-/* '$'-terminated inputs of a binary operator in the table */
-static bool term_is_binary(int sym)
+static void free_token(const token_t* token)
 {
-    return sym >= TERM_MUL && sym <= TERM_OR;
-}
-
-/*
-Reduces the handle above the topmost marker by one <expr>, NULL and an error
-code when no grammar rule matches the handle.
-*/
-static Node* expr_reduce(Parser* p, SymbolStack* s)
-{
-    size_t marker = expr_top_marker(s);
-    if (marker >= s->count)
+    if (token->type == TOKEN_ID || token->type == TOKEN_STRING_LIT)
     {
+        free(token->attr.str);
+    }
+}
+
+/* Pravidlo 1: terminal i je v tabulce jeden symbol, v AST ale nekolik
+   rozdilnych listu; o ktery jde, rozhodne typ tokenu. NULL znamena chybu
+   alokace. */
+static Node* leaf_from(Parser* p, const token_t* token)
+{
+    NodeKind kind;
+
+    switch (token->type)
+    {
+    case TOKEN_ID:
+        kind = N_IDENT;
+        break;
+    case TOKEN_INT_LIT:
+        kind = N_INT_LIT;
+        break;
+    case TOKEN_DOUBLE_LIT:
+        kind = N_DOUBLE_LIT;
+        break;
+    case TOKEN_STRING_LIT:
+        kind = N_STRING_LIT;
+        break;
+    case TOKEN_TRUE_LIT:
+    case TOKEN_FALSE_LIT:
+        kind = N_BOOL_LIT;
+        break;
+    default:
         parser_set_error(p, 2);
         return NULL;
     }
 
-    StackSymbol* h = &s->items[marker + 1];
-    size_t n = s->count - marker - 1;
-    Node* node = NULL;
-
-    if (n == 1 && h[0].sym == TERM_OPERAND)
+    char* text = NULL;
+    if (kind == N_IDENT || kind == N_STRING_LIT)
     {
-        node = h[0].node; /* rule 1: E -> i */
-    }
-    else if (n == 3 && h[0].sym == TERM_LPAR && h[1].sym == STACK_EXPR &&
-             h[2].sym == TERM_RPAR)
-    {
-        node = h[1].node; /* rule 2: E -> ( E ) */
-    }
-    else if (n == 2 && h[0].sym == TERM_LPAR && h[1].sym == TERM_RPAR)
-    {
-        /* Spec 1.3, p.3: the Unit literal is written '()'; the cell [(, )] is
-           '=', so the handle ( ) needs its own rule. The AST has no Unit
-           literal kind, so it is an N_IDENT named "()". */
-        node = parser_make_node(p, N_IDENT, h[0].pos);
-        if (node == NULL)
-            return NULL;
-        node->ident.name = ast_strdup(UNIT_LITERAL_NAME);
-        if (node->ident.name == NULL)
+        text = ast_strdup(token->attr.str);
+        if (text == NULL)
         {
             parser_set_error(p, 99);
             return NULL;
         }
     }
-    else if (n == 2 && (h[0].sym == TERM_UMINUS || h[0].sym == TERM_NOT) &&
-             h[1].sym == STACK_EXPR)
+
+    Node* node = parser_make_node(p, kind, (Pos){token->line, token->col});
+    if (node == NULL)
     {
-        /* rule 13/<BOOLTHEN>: E -> -u E, E -> ! E */
-        node = parser_make_node(p, N_UNARY_OP, h[0].pos);
-        if (node == NULL)
-            return NULL;
-        node->unary_op.op = h[0].op;
-        node->unary_op.operand = h[1].node;
-    }
-    else if (n == 3 && h[0].sym == STACK_EXPR && term_is_binary(h[1].sym) &&
-             h[2].sym == STACK_EXPR)
-    {
-        /* rules 3-12/<BOOLTHEN>: E -> E op E */
-        node = parser_make_node(p, N_BIN_OP, h[1].pos);
-        if (node == NULL)
-            return NULL;
-        node->bin_op.op = h[1].op;
-        node->bin_op.lhs = h[0].node;
-        node->bin_op.rhs = h[2].node;
-    }
-    else
-    {
-        /* Includes '+u E': unary plus is optional and has no rule (Spec 4,
-           p.8), so it ends here like any other missing handle. */
-        parser_set_error(p, 2);
         return NULL;
     }
 
-    s->count = marker;
-    StackSymbol expr = {STACK_EXPR, node, 0, {0, 0}};
-    if (!expr_push(p, s, expr))
-        return NULL;
+    switch (kind)
+    {
+    case N_IDENT:
+        node->ident.name = text;
+        break;
+    case N_STRING_LIT:
+        node->string_lit.value = text;
+        break;
+    case N_INT_LIT:
+        node->int_lit.value = token->attr.int_val;
+        break;
+    case N_DOUBLE_LIT:
+        node->double_lit.value = token->attr.dbl_val;
+        break;
+    case N_BOOL_LIT:
+        node->bool_lit.value = token->type == TOKEN_TRUE_LIT;
+        break;
+    default:
+        assert(false);
+        break;
+    }
+
     return node;
+}
+
+/* Pravidla 3 az 12, 15 a 16: binarni operator ma jeden tvar. Operator se bere
+   z tokenu prostredniho terminalu. */
+static Node* bin_from(Parser* p, const item_t* handle)
+{
+    const token_t* op = &handle[1].token;
+
+    Node* node = parser_make_node(p, N_BIN_OP, (Pos){op->line, op->col});
+    if (node == NULL)
+    {
+        return NULL;
+    }
+
+    node->bin_op.op = op->type;
+    node->bin_op.lhs = handle[0].node;
+    node->bin_op.rhs = handle[2].node;
+
+    return node;
+}
+
+/* Pravidla 13 a 14: unarni operator. Pozici uzlu dava operator, aby pripadna
+   chyba ukazala na nej a ne doprostred operandu. */
+static Node* unary_from(Parser* p, const item_t* handle)
+{
+    const token_t* op = &handle[0].token;
+
+    Node* node = parser_make_node(p, N_UNARY_OP, (Pos){op->line, op->col});
+    if (node == NULL)
+    {
+        return NULL;
+    }
+
+    node->unary_op.op = op->type;
+    node->unary_op.operand = handle[1].node;
+
+    return node;
+}
+
+/* Pravidlo 17: literal hodnoty Unit se zapisuje '()'. AST
+   nema vlastni druh uzlu, takze je to N_IDENT se jmenem UNIT_LITERAL_NAME. */
+static Node* unit_from(Parser* p, const item_t* handle)
+{
+    Node* node = parser_make_node(
+        p, N_IDENT, (Pos){handle[0].token.line, handle[0].token.col});
+    if (node == NULL)
+    {
+        return NULL;
+    }
+
+    node->ident.name = ast_strdup(UNIT_LITERAL_NAME);
+    if (node->ident.name == NULL)
+    {
+        parser_set_error(p, 99);
+        return NULL;
+    }
+
+    return node;
+}
+
+/* Index of the handle mark nearest the stack top, stack->len when absent */
+static size_t find_mark(const stack_t* stack)
+{
+    for (size_t i = stack->len; i > 0; i--)
+    {
+        if (stack->items[i - 1].kind == IT_MARK)
+        {
+            return i - 1;
+        }
+    }
+
+    return stack->len;
+}
+
+static const rule_t* match_rule(const item_t* handle, size_t len)
+{
+    if (len > 3)
+    {
+        return NULL;
+    }
+
+    for (size_t r = 0; r < sizeof(rules) / sizeof(rules[0]); r++)
+    {
+        const rule_t* rule = &rules[r];
+        if (rule->len != len)
+        {
+            continue;
+        }
+
+        bool same = true;
+        for (size_t i = 0; i < len; i++)
+        {
+            const rsym_t* want = &rule->rhs[i];
+            if (handle[i].kind != want->kind ||
+                (want->kind == IT_TERM && handle[i].sym != want->sym))
+            {
+                same = false;
+                break;
+            }
+        }
+
+        if (same)
+        {
+            return rule;
+        }
+    }
+    return NULL;
+}
+
+static bool reduce(Parser* p, stack_t* stack)
+{
+    const size_t mark = find_mark(stack);
+    if (mark >= stack->len)
+    {
+        parser_set_error(p, 2);
+        return false;
+    }
+    const size_t len = stack->len - mark - 1;
+
+    const rule_t* rule = match_rule(&stack->items[mark + 1], len);
+    if (rule == NULL)
+    {
+        /* Includes '+u E': unary plus is optional and has no rule,
+        so it fails here like any other missing handle. */
+        parser_set_error(p, 2);
+        return false;
+    }
+
+    const item_t* handle = &stack->items[mark + 1];
+    Node* built = NULL;
+
+    switch (rule->number)
+    {
+    case 1: /* E -> i */
+        /* An operand is already parsed when it is shifted, so that calls,
+           member chains and if-expressions stay whole operands */
+        built = handle[0].node;
+        break;
+
+    case 2: /* E -> ( E ): zavorky v AST stopu nenechavaji, nesou ji uz tvarem
+             */
+        built = handle[1].node;
+        break;
+
+    case 3:
+    case 4:
+    case 5:
+    case 6:
+    case 7: /* E -> E <op> E */
+    case 8:
+    case 9:
+    case 10:
+    case 11:
+    case 12:
+    case 15:
+    case 16:
+        built = bin_from(p, handle);
+        break;
+
+    case 13: /* E -> -u E */
+    case 14: /* E -> ! E */
+        built = unary_from(p, handle);
+        break;
+
+    case 17: /* E -> ( ) */
+        built = unit_from(p, handle);
+        break;
+
+    default:
+        assert(false);
+        break;
+    }
+
+    if (built == NULL)
+    {
+        if (p->code == 0)
+            parser_set_error(p, 99);
+        return false;
+    }
+
+    for (size_t i = mark + 1; i < stack->len; i++)
+    {
+        /* Co z tokenu mel uzel vzit, uz vzal vcetne kopie retezce */
+        if (stack->items[i].kind == IT_TERM)
+        {
+            free_token(&stack->items[i].token);
+        }
+    }
+
+    stack->len = mark;
+    if (!push(stack, (item_t){.kind = IT_NONTERM, .node = built}))
+    {
+        parser_set_error(p, 99);
+        return false;
+    }
+
+    return true;
+}
+
+static Node* parse_expr_cleanup(stack_t* stack, Node* result)
+{
+    for (size_t i = 0; i < stack->len; i++)
+    {
+        if (stack->items[i].kind == IT_TERM)
+        {
+            free_token(&stack->items[i].token);
+        }
+    }
+
+    free(stack->items);
+    return result;
 }
 
 /*
@@ -314,21 +482,13 @@ static Node* parse_atom(Parser* p)
     switch (tok.type)
     {
     case TOKEN_INT_LIT:
-    {
         tok = parser_consume(p);
-        Node* n = parser_make_node(p, N_INT_LIT, pos);
-        if (n != NULL)
-            n->int_lit.value = tok.attr.int_val;
-        return n;
-    }
+        return leaf_from(p, &tok);
+
     case TOKEN_DOUBLE_LIT:
-    {
         tok = parser_consume(p);
-        Node* n = parser_make_node(p, N_DOUBLE_LIT, pos);
-        if (n != NULL)
-            n->double_lit.value = tok.attr.dbl_val;
-        return n;
-    }
+        return leaf_from(p, &tok);
+
     case TOKEN_STRING_LIT:
     {
         tok = parser_consume(p);
@@ -340,6 +500,7 @@ static Node* parse_atom(Parser* p)
             n->string_lit.value = s;
         return n;
     }
+
     case TOKEN_TRUE_LIT:
     case TOKEN_FALSE_LIT:
     {
@@ -350,6 +511,7 @@ static Node* parse_atom(Parser* p)
             n->bool_lit.value = value;
         return n;
     }
+
     case TOKEN_ID:
     {
         tok = parser_consume(p);
@@ -379,6 +541,7 @@ static Node* parse_atom(Parser* p)
         }
         return call;
     }
+
     case TOKEN_IF:
         return parser_parse_if_expr(p);
 
@@ -428,12 +591,20 @@ static Node* parse_operand(Parser* p)
     return expr;
 }
 
-/* Maps the current input token to its table terminal, false is error 2 */
-static bool classify_token(Parser* p, ExprContext ctx, TermType prev,
-                           size_t open_parens, TermType* out)
+/*
+Maps the token at the current position to its terminal of the table.
+  at_end   - the expression is complete here and the token belongs to the
+             caller (a statement terminator, a closing parenthesis this
+             expression did not open, or a contextual for-head keyword),
+  out      - the terminal to use, SYM_DOLLAR when at_end is true.
+Error 2 for a token that can neither continue nor end an expression.
+*/
+static bool classify(Parser* p, ExprContext ctx, bool after_operand,
+                     size_t open_parens, bool* at_end, sym_t* out)
 {
     token_t tok = parser_peek(p, 0);
-    bool after_operand = prev == TERM_OPERAND || prev == TERM_RPAR;
+    *at_end = false;
+    *out = SYM_DOLLAR;
 
     switch (tok.type)
     {
@@ -446,17 +617,22 @@ static bool classify_token(Parser* p, ExprContext ctx, TermType prev,
     case TOKEN_ELSE:
     case TOKEN_COMMA:
     case TOKEN_ASSIGN:
-        *out = TERM_END;
+        *at_end = true;
         return true;
 
     case TOKEN_RPAR:
-        /* A ')' closes a parenthesis opened by this expression only; any
-           other one terminates the expression for its caller (Spec 1.2, p.3) */
-        *out = open_parens == 0 ? TERM_END : TERM_RPAR;
+        /* A ')' closes a parenthesis of this expression only, any other one
+           terminates the expression for its caller */
+        if (open_parens == 0)
+        {
+            *at_end = true;
+            return true;
+        }
+        *out = SYM_RPAR;
         return true;
 
     case TOKEN_LPAR:
-        *out = TERM_LPAR;
+        *out = SYM_LPAR;
         return true;
 
     case TOKEN_ID:
@@ -466,16 +642,16 @@ static bool classify_token(Parser* p, ExprContext ctx, TermType prev,
             (strcmp(tok.attr.str, "to") == 0 ||
              strcmp(tok.attr.str, "until") == 0))
         {
-            *out = TERM_END;
+            *at_end = true;
             return true;
         }
         if (after_operand && tok.attr.str != NULL && ctx.stop_at_by &&
             strcmp(tok.attr.str, "by") == 0)
         {
-            *out = TERM_END;
+            *at_end = true;
             return true;
         }
-        *out = TERM_OPERAND;
+        *out = SYM_ID;
         return true;
 
     case TOKEN_INT_LIT:
@@ -483,55 +659,60 @@ static bool classify_token(Parser* p, ExprContext ctx, TermType prev,
     case TOKEN_STRING_LIT:
     case TOKEN_TRUE_LIT:
     case TOKEN_FALSE_LIT:
-        *out = TERM_OPERAND;
+        *out = SYM_ID;
         return true;
 
     case TOKEN_IF:
         /* After a complete operand an 'if' opens the next guard of a for-head,
            elsewhere it is an if-expression operand */
-        *out = (after_operand && ctx.stop_at_if) ? TERM_END : TERM_OPERAND;
+        if (after_operand && ctx.stop_at_if)
+        {
+            *at_end = true;
+            return true;
+        }
+        *out = SYM_ID;
         return true;
 
-    /* The lexer does not separate unary from binary +/- (lexer.h), the
-       previous terminal of this expression decides */
+    /* The lexer does not separate unary from binary +/- (lexer.h), the last
+       shifted terminal of this expression decides */
     case TOKEN_PLUS:
-        *out = after_operand ? TERM_PLUS : TERM_UPLUS;
+        *out = after_operand ? SYM_PLUS : SYM_UPLUS;
         return true;
     case TOKEN_MINUS:
-        *out = after_operand ? TERM_MINUS : TERM_UMINUS;
+        *out = after_operand ? SYM_MINUS : SYM_UMINUS;
         return true;
     case TOKEN_NOT:
-        *out = TERM_NOT;
+        *out = SYM_NOT;
         return true;
     case TOKEN_MUL:
-        *out = TERM_MUL;
+        *out = SYM_MUL;
         return true;
     case TOKEN_DIV:
-        *out = TERM_DIV;
+        *out = SYM_DIV;
         return true;
     case TOKEN_LT:
-        *out = TERM_LT;
+        *out = SYM_LT;
         return true;
     case TOKEN_LEQ:
-        *out = TERM_LEQ;
+        *out = SYM_LEQ;
         return true;
     case TOKEN_GT:
-        *out = TERM_GT;
+        *out = SYM_GT;
         return true;
     case TOKEN_GEQ:
-        *out = TERM_GEQ;
+        *out = SYM_GEQ;
         return true;
     case TOKEN_EQ:
-        *out = TERM_EQ;
+        *out = SYM_EQ;
         return true;
     case TOKEN_NEQ:
-        *out = TERM_NEQ;
+        *out = SYM_NEQ;
         return true;
     case TOKEN_AND:
-        *out = TERM_AND;
+        *out = SYM_AND;
         return true;
     case TOKEN_OR:
-        *out = TERM_OR;
+        *out = SYM_OR;
         return true;
 
     default:
@@ -540,126 +721,146 @@ static bool classify_token(Parser* p, ExprContext ctx, TermType prev,
     }
 }
 
-/* Shifts one terminal onto the stack; operands are parsed and consumed here */
-static bool expr_shift(Parser* p, SymbolStack* s, TermType in,
-                       size_t* open_parens)
+/* Shifts one terminal: an operand is parsed in full, an operator is consumed */
+static bool shift(Parser* p, stack_t* stack, sym_t shifted, size_t* open_parens)
 {
-    StackSymbol sym = {(int)in, NULL, 0, {0, 0}};
-
-    if (in == TERM_OPERAND)
+    if (shifted == SYM_ID)
     {
-        sym.node = parse_operand(p);
-        if (sym.node == NULL)
+        Node* operand = parse_operand(p);
+        if (operand == NULL)
             return false;
-        sym.pos = sym.node->pos;
-    }
-    else
-    {
-        token_t tok = parser_consume(p);
-        sym.op = tok.type;
-        sym.pos.line = tok.line;
-        sym.pos.col = tok.col;
-        if (in == TERM_LPAR)
-        {
-            (*open_parens)++;
-        }
-        else if (in == TERM_RPAR && *open_parens > 0)
-        {
-            (*open_parens)--;
-        }
+        const item_t item = {.kind = IT_TERM, .sym = SYM_ID, .node = operand};
+        return push(stack, item);
     }
 
-    return expr_push(p, s, sym);
+    token_t tok = parser_consume(p);
+    const item_t item = {.kind = IT_TERM, .sym = shifted, .token = tok};
+
+    if (shifted == SYM_LPAR)
+    {
+        (*open_parens)++;
+    }
+    else if (shifted == SYM_RPAR && *open_parens > 0)
+    {
+        (*open_parens)--;
+    }
+
+    return push(stack, item);
 }
 
 /*
-Precedence syntactic analysis: the stack starts with $, the table decides
-shift/reduce against the current input symbol, and a '>' looks for the
-grammar rule matching the handle above the topmost marker. Accepting requires
-the bottom $ and exactly one <expr> on the stack.
+Precedence syntactic analysis of one expression (Zadani 2.2, p.4). The stack
+starts with $, the table decides shift/reduce against the current token, and a
+'>' reduces the handle above the topmost mark. The expression is accepted when
+the stack holds $ and exactly one E and the next token belongs to the caller.
 */
-static Node* expr_parse(Parser* p, ExprContext ctx)
+Node* parser_parse_expr(Parser* p, ExprContext ctx)
 {
-    SymbolStack s = {0};
-    TermType prev = TERM_END; /* terminal behind the last shifted symbol */
-    size_t open_parens = 0;
+    stack_t stack = {0};
     Node* result = NULL;
-    StackSymbol bottom = {TERM_END, NULL, 0, {0, 0}};
+    bool expect_operand = true;
+    size_t open_parens = 0;
 
-    if (!expr_push(p, &s, bottom))
-        return NULL;
+    const item_t bottom = {
+        .kind = IT_TERM, .sym = SYM_DOLLAR, .token = {.type = TOKEN_COUNT}};
+
+    if (!push(&stack, bottom))
+    {
+        parser_set_error(p, 99);
+        return parse_expr_cleanup(&stack, NULL);
+    }
 
     for (;;)
     {
         if (p->code != 0)
-            goto done;
-
-        TermType in;
-        if (!classify_token(p, ctx, prev, open_parens, &in))
-            goto done;
-
-        TermType top = (TermType)s.items[expr_top_terminal(&s)].sym;
-        if (top == TERM_END && in == TERM_END)
         {
-            /* R3: acceptance is the loop condition, not a table cell */
-            result = expr_accepted(&s);
-            if (result == NULL)
+            return parse_expr_cleanup(&stack, NULL);
+        }
+
+        bool at_end;
+        sym_t shifted;
+        if (!classify(p, ctx, !expect_operand, open_parens, &at_end, &shifted))
+        {
+            return parse_expr_cleanup(&stack, NULL);
+        }
+
+        const sym_t highest = highest_terminal(&stack).sym;
+
+        if (at_end)
+        {
+            /* The expression is over where the caller expects it to be, so
+               every handle still on the stack is reduced now, an operator
+               left waiting for its operand ('a +') has no rule and fails */
+            while (highest_terminal(&stack).sym != SYM_DOLLAR)
+            {
+                if (!reduce(p, &stack))
+                    return parse_expr_cleanup(&stack, NULL);
+            }
+
+            if (stack.len != 2 || top(&stack).kind != IT_NONTERM)
+            {
                 parser_set_error(p, 2);
-            goto done;
+                return parse_expr_cleanup(&stack, NULL);
+            }
+            result = top(&stack).node;
+            return parse_expr_cleanup(&stack, result);
         }
 
-        char action = precedence[top][in];
-        if (action == '<')
+        switch (prec_table[highest][shifted])
         {
-            if (!expr_insert_marker(p, &s) ||
-                !expr_shift(p, &s, in, &open_parens))
-                goto done;
-            prev = in;
-        }
-        else if (action == '=')
-        {
-            if (!expr_shift(p, &s, in, &open_parens))
-                goto done;
-            prev = in;
-        }
-        else if (action == '>')
-        {
-            if (expr_reduce(p, &s) == NULL)
-                goto done;
-        }
-        else if (open_parens == 0 && in == TERM_OPERAND &&
-                 (top == TERM_OPERAND || top == TERM_RPAR))
-        {
+        case '=':
+            if (!shift(p, &stack, shifted, &open_parens))
+                return parse_expr_cleanup(&stack, NULL);
+            expect_operand = !(shifted == SYM_ID || shifted == SYM_RPAR);
+            break;
+
+        case '<':
+            if (!insert_mark(&stack) ||
+                !shift(p, &stack, shifted, &open_parens))
+                return parse_expr_cleanup(&stack, NULL);
+            expect_operand = !(shifted == SYM_ID || shifted == SYM_RPAR);
+            break;
+
+        case '>':
+            if (!reduce(p, &stack))
+                return parse_expr_cleanup(&stack, NULL);
+            break;
+
+        case '-':
             /*
-            Two operands in a row: the expression is over and the next token
-            belongs to the enclosing construct. The lexer reports no NEWLINE
-            between a DEDENT and the token after it, so this is how an
-            expression whose operand ended in a block stops.
-            A same-line violation still fails in the caller, which
-            demands a separator next.
+            Two operands side by side: the expression is complete and the next
+            token belongs to the enclosing construct. The lexer reports no
+            NEWLINE between a DEDENT and the token after it, so this is how an
+            expression whose operand ended in a block stops. A same-line
+            violation still fails in the caller, which demands a separator next.
             */
-            if (expr_reduce(p, &s) == NULL)
-                goto done;
-            result = expr_accepted(&s);
-            if (result == NULL)
-                parser_set_error(p, 2);
-            goto done;
-        }
-        else
-        {
-            /* Empty table cell (R1): a construct the grammar does not allow */
+            if (open_parens == 0 && shifted == SYM_ID &&
+                (highest == SYM_ID || highest == SYM_RPAR))
+            {
+                if (!reduce(p, &stack))
+                    return parse_expr_cleanup(&stack, NULL);
+                if (stack.len != 2 || top(&stack).kind != IT_NONTERM)
+                {
+                    parser_set_error(p, 2);
+                    return parse_expr_cleanup(&stack, NULL);
+                }
+                result = top(&stack).node;
+                return parse_expr_cleanup(&stack, result);
+            }
+            /* Any other empty cell: a construct the grammar does not allow */
             parser_set_error(p, 2);
-            goto done;
+            return parse_expr_cleanup(&stack, NULL);
+
+        default:
+            assert(false);
+            parser_set_error(p, 99);
+            return parse_expr_cleanup(&stack, NULL);
         }
     }
-
-done:
-    free(s.items);
-    return result;
 }
 
 /*
-Returns true when the token can begin an expression; the structural parser
+Returns true when the token can begin an expression, the structural parser
 uses it to decide whether a line or block continues.
 */
 bool parser_can_start_expr(token_type_t t)
@@ -682,20 +883,14 @@ bool parser_can_start_expr(token_type_t t)
     }
 }
 
-/* Parses one complete expression and leaves the terminating token unconsumed */
-Node* parser_parse_expr(Parser* p, ExprContext ctx)
-{
-    return expr_parse(p, ctx);
-}
-
 /* Result of the last parse_expr() call, for the one-shot entry below */
 static int one_shot_status;
 
 /*
-Parses exactly one expression from the current lexer position for callers
-that have no Parser of their own (the unit tests of the expression core).
-The expression must be followed by a line end or the end of input, so an
-input holding more than one expression is still a syntax error.
+Parses exactly one expression from the current lexer position for callers that
+hold no Parser of their own (the unit tests of the expression core). The
+expression must be followed by a line end, so an input holding more than one
+expression is still a syntax error.
 */
 Node* parse_expr(void)
 {

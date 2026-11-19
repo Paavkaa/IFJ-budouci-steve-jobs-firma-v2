@@ -6,6 +6,7 @@ Autori: xpytlia00 - Adam Pytlik
 
 #include "parser.h"
 #include "parser_expr.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -421,7 +422,7 @@ static bool branch_yields_value(const Node* node)
 /*
 Rules 60-66 and structural if-expression delegation:
 Shared parser for 'if <expr> then <branch_body> <else_part>'.
- When expr_context == true, requires a final `else` across the entire chain.
+ When expr_context == true, requires a final 'else' across the entire chain.
  When expr_context == false, produces N_IF_EXPR if a complete value-yielding
   else chain is present, or N_IF_STMT otherwise.
 */
@@ -1086,7 +1087,82 @@ static Node* parse_ext_def(Parser* p)
     return ext;
 }
 
-/* Rules 1-7: <prog>, <prolog>, <after_prolog>, <top_level> */
+/*
+Rules 1-7: <prog>, <prolog>, <after_prolog>, <top_level>
+Returns the AST of a complete program, or NULL with the error code recorded in
+*p. Cleanup stays with the caller: it owns the Parser either way.
+*/
+static Node* parse_program(Parser* p)
+{
+    /* Rule 2: import ifj26.* */
+    token_t imp_tok;
+    if (!parser_expect(p, TOKEN_IMPORT, &imp_tok))
+        return NULL;
+    Pos prog_pos = {imp_tok.line, imp_tok.col};
+
+    token_t pkg_tok;
+    if (!parser_expect(p, TOKEN_ID, &pkg_tok))
+        return NULL;
+    bool valid_pkg =
+        (pkg_tok.attr.str != NULL && strcmp(pkg_tok.attr.str, "ifj26") == 0);
+    parser_free_token_payload(&pkg_tok);
+    if (!valid_pkg)
+    {
+        parser_set_error(p, 2);
+        return NULL;
+    }
+
+    if (!parser_expect(p, TOKEN_DOT, NULL))
+        return NULL;
+    if (!parser_expect(p, TOKEN_MUL, NULL))
+        return NULL;
+
+    Node* prog = parser_make_node(p, N_PROGRAM, prog_pos);
+    if (prog == NULL)
+        return NULL;
+
+    /* Rules 3-4: <after_prolog> */
+    if (parser_peek(p, 0).type == TOKEN_EOF)
+    {
+        parser_consume(p);
+        return prog;
+    }
+
+    if (!parser_expect(p, TOKEN_NEWLINE, NULL))
+        return NULL;
+
+    /* Rules 5-7: <top_level> */
+    while (p->code == 0 && parser_peek(p, 0).type != TOKEN_EOF)
+    {
+        token_type_t t = parser_peek(p, 0).type;
+        if (t == TOKEN_AT_MAIN || t == TOKEN_DEF)
+        {
+            Node* fn = parse_func_def(p);
+            if (fn == NULL)
+                return NULL;
+            list_append(&prog->program.items, fn);
+        }
+        else if (t == TOKEN_EXTENSION)
+        {
+            Node* ext = parse_ext_def(p);
+            if (ext == NULL)
+                return NULL;
+            list_append(&prog->program.items, ext);
+        }
+        else
+        {
+            parser_set_error(p, 2);
+            return NULL;
+        }
+    }
+
+    if (!parser_expect(p, TOKEN_EOF, NULL))
+        return NULL;
+
+    return prog;
+}
+
+/* Rules 1-7: <prog>; owns the Parser and releases it on both paths */
 int parser_parse(Node** out)
 {
     if (out == NULL)
@@ -1096,80 +1172,16 @@ int parser_parse(Node** out)
     Parser p = {0};
     p.at_logical_line_start = true;
 
-    /* Rule 2: import ifj26.* */
-    token_t imp_tok;
-    if (!parser_expect(&p, TOKEN_IMPORT, &imp_tok))
-        goto fail;
-    Pos prog_pos = {imp_tok.line, imp_tok.col};
-
-    token_t pkg_tok;
-    if (!parser_expect(&p, TOKEN_ID, &pkg_tok))
-        goto fail;
-    bool valid_pkg =
-        (pkg_tok.attr.str != NULL && strcmp(pkg_tok.attr.str, "ifj26") == 0);
-    parser_free_token_payload(&pkg_tok);
-    if (!valid_pkg)
-    {
-        parser_set_error(&p, 2);
-        goto fail;
-    }
-
-    if (!parser_expect(&p, TOKEN_DOT, NULL))
-        goto fail;
-    if (!parser_expect(&p, TOKEN_MUL, NULL))
-        goto fail;
-
-    Node* prog = parser_make_node(&p, N_PROGRAM, prog_pos);
-    if (prog == NULL)
-        goto fail;
-
-    /* Rules 3-4: <after_prolog> */
-    if (parser_peek(&p, 0).type == TOKEN_EOF)
-    {
-        parser_consume(&p);
-        parser_cleanup(&p);
-        *out = prog;
-        return 0;
-    }
-
-    if (!parser_expect(&p, TOKEN_NEWLINE, NULL))
-        goto fail;
-
-    /* Rules 5-7: <top_level> */
-    while (p.code == 0 && parser_peek(&p, 0).type != TOKEN_EOF)
-    {
-        token_type_t t = parser_peek(&p, 0).type;
-        if (t == TOKEN_AT_MAIN || t == TOKEN_DEF)
-        {
-            Node* fn = parse_func_def(&p);
-            if (fn == NULL)
-                goto fail;
-            list_append(&prog->program.items, fn);
-        }
-        else if (t == TOKEN_EXTENSION)
-        {
-            Node* ext = parse_ext_def(&p);
-            if (ext == NULL)
-                goto fail;
-            list_append(&prog->program.items, ext);
-        }
-        else
-        {
-            parser_set_error(&p, 2);
-            goto fail;
-        }
-    }
-
-    if (!parser_expect(&p, TOKEN_EOF, NULL))
-        goto fail;
+    Node* prog = parse_program(&p);
+    int code = p.code != 0 ? p.code : (prog == NULL ? 2 : 0);
 
     parser_cleanup(&p);
+    if (code != 0)
+    {
+        ast_release_all();
+        return code;
+    }
+
     *out = prog;
     return 0;
-
-fail:
-    parser_cleanup(&p);
-    ast_release_all();
-    *out = NULL;
-    return p.code != 0 ? p.code : 2;
 }

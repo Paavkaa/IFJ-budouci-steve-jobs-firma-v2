@@ -78,8 +78,6 @@ TEST(PrecedenceCore, RejectsUnclosedParen) {
 }
 
 // Zaviraci zavorka bez oteviraci je pro lexer chybna struktura lexemu
-// (Spec 6, s. 18: chybna struktura aktualniho lexemu je chyba 1), takze ji
-// analyza jen prevezme; do tabulky se uz nedostane
 TEST(PrecedenceCore, RejectsStrayClosingParen) {
     EXPECT_EQ(StatusOf(")\n"), 1);
 }
@@ -120,9 +118,8 @@ TEST(PrecedenceCore, RejectsUnaryPlus) {
     EXPECT_EQ(StatusOf("+a\n"), 2);
 }
 
-// `()` je literal hodnoty Unit (Spec 1.3, s. 3), ne prazdny vyraz: bunka
-// [(, )] je '=', handle '( )' ma vlastni pravidlo a vznikne uzel N_IDENT
-// se jmenem UNIT_LITERAL_NAME (viz parser_expr.h)
+// '()' je literal hodnoty Unit: bunka [(, )] je '=', handle
+// '( )' ma pravidlo 17 a vznikne uzel N_IDENT se jmenem UNIT_LITERAL_NAME
 TEST(ExprAst, EmptyParensAreTheUnitLiteral) {
     const ParsedExpr parsed("()\n");
     ASSERT_EQ(parsed.status(), 0);
