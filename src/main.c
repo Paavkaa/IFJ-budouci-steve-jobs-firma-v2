@@ -1,19 +1,23 @@
 /*
 Implementace prekladace imperativniho jazyka IFJ26
 Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
-Autori: xtmejvo00 - Vojtech Tmej, xpytlia00 - Adam Pytlik
+Autori: xtmejvo00 - Vojtech Tmej, xpytlia00 - Adam Pytlik,
+        xpysden00 - Denis Pys
 */
 
 #include <stdio.h>
 
 #include "ast.h"
+#include "codegen.h"
 #include "lexer.h"
 #include "parser.h"
 
 /*
-Translator driver: reads the whole program from stdin, parses it and returns
-the exit code. Semantic analysis and code generation will hang off the same
-AST once their modules exist.
+Translator driver, a filter from stdin to stdout (#66): reads the whole
+program from stdin, parses it and writes the IFJcode26 translation to stdout.
+Diagnostics go to stderr and the exit code is the one of the first failing
+phase (Spec 6). Semantic analysis (#132) will run between the parser and the
+code generator on the same AST.
 */
 int main(void)
 {
@@ -32,6 +36,10 @@ int main(void)
                 : code == 2 ? "syntax"
                             : "internal",
                 status.line, status.col);
+    }
+    else
+    {
+        code = codegen_generate(program, stdout);
     }
 
     /* The AST lives in the arena; on failure parser_parse released it */
