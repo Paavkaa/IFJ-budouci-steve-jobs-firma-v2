@@ -72,7 +72,9 @@ typedef enum
     N_CALL,
     N_MEMBER,
     N_IF_EXPR,
-    N_CAST
+    N_CAST,
+    /* s"..." and s"""...""" (INTERPOLATEDS, Spec 5.6, p.13, #146) */
+    N_INTERP
 } NodeKind;
 
 /* Nodes and names live in the arena, never free either individually */
@@ -231,6 +233,13 @@ struct Node
             Type from, to;
             Node* operand;
         } cast;
+        /* The parts in source order: N_STRING_LIT for the text (decoded,
+         * "$$" already '$', never empty), N_IDENT for $id and any expression
+         * for ${...}. No parts at all is s"", the empty string. */
+        struct
+        {
+            List parts;
+        } interp;
     };
 };
 

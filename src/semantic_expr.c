@@ -557,6 +557,7 @@ bool sem_is_expr_kind(NodeKind kind)
     case N_MEMBER:
     case N_IF_EXPR:
     case N_CAST:
+    case N_INTERP:
         return true;
     default:
         return false;
@@ -645,6 +646,12 @@ Node* sem_check_expr(Sem* s, Node* e)
     case N_CAST:
         /* the analysis inserted it itself, it is not checked twice */
         return e;
+    case N_INTERP:
+        /* the parser builds it (#146), checking its parts and the
+         * conversion like toStr is INTERPOLATEDS proper (#81) */
+        sem_fail(s, SEM_ERR_INTERNAL, e->pos,
+                 "interpolated strings are not supported yet");
+        return NULL;
     default:
         sem_fail(s, SEM_ERR_INTERNAL, e->pos, "node %d is not an expression",
                  (int)e->kind);

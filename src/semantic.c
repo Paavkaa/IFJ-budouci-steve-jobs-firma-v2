@@ -852,6 +852,8 @@ static bool resolve_callees(Sem* s, const Node* node)
         return resolve_callees(s, node->unary_op.operand);
     case N_CAST:
         return resolve_callees(s, node->cast.operand);
+    case N_INTERP:
+        return resolve_each(s, &node->interp.parts);
     default:
         /* literals and the nodes that cannot occur in a body */
         return true;
