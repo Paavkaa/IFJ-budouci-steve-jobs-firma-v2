@@ -10,6 +10,7 @@ Autori: xtmejvo00 - Vojtech Tmej
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /*
@@ -24,11 +25,14 @@ before its lexical definition and mutual recursion is supported too):
      variables and fills in the return type of a function that has none in
      its header.
 
+Between them the call graph is searched for cycles: an annotation is
+mandatory for every function in one, direct or indirect (#170).
+
 A return type that is not annotated is filled in on demand: when a body
 needs the return type of a function that does not have one yet, that
-function's body is checked first. There is no fixed point iteration - an
-annotation is mandatory for direct and indirect recursion alike, so a cycle
-in the inference is error 6, never "try again" (#42).
+function's body is checked first. There is no fixed point iteration - thanks
+to the check above no cycle is ever met without an annotation, and if one
+were, it is error 6, never "try again" (#42).
 */
 
 /* --- errors and types --- */
@@ -968,6 +972,82 @@ static bool scc_connect(Sem* s, SymFunc* fn, Tarjan* t)
     return true;
 }
 
+/* Calls visit for every function and extension method of the program, in
+ * source order. The FuncTable cannot be walked, so this goes through the
+ * definitions and looks each of them up. */
+static bool for_each_function(Sem* s, Node* program, CalleeVisit visit,
+                              void* ctx)
+{
+    for (Node* item = program->program.items.head; item != NULL;
+         item = item->next)
+    {
+        if (item->kind == N_FUNC_DEF)
+        {
+            SymFunc* fn = func_table_lookup(s->funcs, item->func_def.name);
+            if (fn == NULL)
+                return sem_fail(s, SEM_ERR_INTERNAL, item->pos,
+                                "%s is missing from the table",
+                                item->func_def.name);
+            if (!visit(s, fn, ctx))
+                return false;
+            continue;
+        }
+
+        Type receiver = item->ext_block.receiver->param.type;
+        for (Node* method = item->ext_block.methods.head; method != NULL;
+             method = method->next)
+        {
+            SymFunc* fn = func_table_lookup_method(s->funcs, receiver,
+                                                   method->ext_method.name);
+            if (fn == NULL)
+                return sem_fail(s, SEM_ERR_INTERNAL, method->pos,
+                                "%s is missing from the table",
+                                method->ext_method.name);
+            if (!visit(s, fn, ctx))
+                return false;
+        }
+    }
+    return true;
+}
+
+static bool count_visit(Sem* s, SymFunc* fn, void* ctx)
+{
+    (void)s;
+    (void)fn;
+    (*(size_t*)ctx)++;
+    return true;
+}
+
+/* Starts the search in every function not reached from an earlier one */
+static bool scc_root(Sem* s, SymFunc* fn, void* ctx)
+{
+    if (fn->scc_index != 0)
+        return true;
+    return scc_connect(s, fn, ctx);
+}
+
+/* Runs between the passes: it needs every signature, and it has to come
+ * before the inference, which would otherwise type a function of a cycle
+ * from an annotated one */
+static bool check_call_cycles(Sem* s, Node* program)
+{
+    size_t count = 0;
+    if (!for_each_function(s, program, count_visit, &count))
+        return false;
+    if (count == 0)
+        return true;
+
+    /* every function is pushed once at most, so the stack never grows */
+    Tarjan t = {.caller = NULL, .next_index = 1, .top = 0};
+    t.stack = malloc(count * sizeof *t.stack);
+    if (t.stack == NULL)
+        return sem_fail(s, SEM_ERR_INTERNAL, program->pos, "out of memory");
+
+    bool ok = for_each_function(s, program, scc_root, &t);
+    free(t.stack);
+    return ok;
+}
+
 /*
 Both the parameters and the receiver are non-modifiable local variables of
 the body (Spec 2.3 p.6, 5.9 p.16) and they belong in the SAME scope as that
@@ -1103,38 +1183,15 @@ Type sem_ret_type(Sem* s, SymFunc* fn, Pos pos)
     return TY_UNKNOWN;
 }
 
+static bool check_visit(Sem* s, SymFunc* fn, void* ctx)
+{
+    (void)ctx;
+    return sem_check_function(s, fn);
+}
+
 static bool check_bodies(Sem* s, Node* program)
 {
-    for (Node* item = program->program.items.head; item != NULL;
-         item = item->next)
-    {
-        if (item->kind == N_FUNC_DEF)
-        {
-            SymFunc* fn = func_table_lookup(s->funcs, item->func_def.name);
-            if (fn == NULL)
-                return sem_fail(s, SEM_ERR_INTERNAL, item->pos,
-                                "%s is missing from the table",
-                                item->func_def.name);
-            if (!sem_check_function(s, fn))
-                return false;
-            continue;
-        }
-
-        Type receiver = item->ext_block.receiver->param.type;
-        for (Node* method = item->ext_block.methods.head; method != NULL;
-             method = method->next)
-        {
-            SymFunc* fn = func_table_lookup_method(s->funcs, receiver,
-                                                   method->ext_method.name);
-            if (fn == NULL)
-                return sem_fail(s, SEM_ERR_INTERNAL, method->pos,
-                                "%s is missing from the table",
-                                method->ext_method.name);
-            if (!sem_check_function(s, fn))
-                return false;
-        }
-    }
-    return true;
+    return for_each_function(s, program, check_visit, NULL);
 }
 
 int semantic_analyze(Node* program, ScopeStack* scopes)
@@ -1152,7 +1209,7 @@ int semantic_analyze(Node* program, ScopeStack* scopes)
         return SEM_ERR_INTERNAL;
     }
 
-    if (collect_signatures(&s, program))
+    if (collect_signatures(&s, program) && check_call_cycles(&s, program))
         check_bodies(&s, program);
 
     /* the analysis owns the function table, main.c owns the scopes
