@@ -105,6 +105,11 @@ until the next call creates its own, so nothing can overwrite it meanwhile.
 A built-in that needs labels takes a number from the same counter as if and
 while. print (#61) and toStr (#63) take Any and choose their code by the
 type semantic analysis resolved for the argument.
+
+The value members toString, toInt, floor and length (#177, VALMEM) are
+generated the same way, with the receiver as the argument. An extension
+method (#175, #176, EXTKW) is a function labelled "$<Type>%<name>" whose
+receiver is its first parameter, %p1; its own parameters follow.
 */
 
 #include "codegen.h"
@@ -336,11 +341,25 @@ static unsigned count_nested(const List* lists, bool params)
 
 static bool gen_expr(Gen* g, const Node* expr);
 
-/* Fills a fresh TF with the arguments of a call, see the calling convention
- * at the top of the file. False on failure. */
-static bool gen_args(Gen* g, const List* arg_lists, unsigned count)
+/* Declares TF@%p<n> and moves the term arg into it. False if a variable is
+ * not visible. */
+static bool move_arg(Gen* g, unsigned n, const Node* arg)
 {
-    bool all_terms = true;
+    emit(g, "DEFVAR TF@%%p%u", n);
+    fprintf(g->out, "MOVE TF@%%p%u ", n);
+    bool ok = put_term(g, arg);
+    fputc('\n', g->out);
+    return ok;
+}
+
+/* Fills a fresh TF with the arguments of a call, see the calling convention
+ * at the top of the file. first, unless NULL, goes before the arguments as
+ * TF@%p1: the receiver of an extension method. count includes it. False on
+ * failure. */
+static bool gen_args(Gen* g, const Node* first, const List* arg_lists,
+                     unsigned count)
+{
+    bool all_terms = first == NULL || is_term(first);
     for (const Node* list = arg_lists->head; list != NULL; list = list->next)
     {
         for (const Node* arg = list->arg_list.args.head; arg != NULL;
@@ -354,18 +373,17 @@ static bool gen_args(Gen* g, const List* arg_lists, unsigned count)
     {
         emit(g, "CREATEFRAME");
         unsigned n = 0;
+        if (first != NULL && !move_arg(g, ++n, first))
+        {
+            return false;
+        }
         for (const Node* list = arg_lists->head; list != NULL;
              list = list->next)
         {
             for (const Node* arg = list->arg_list.args.head; arg != NULL;
                  arg = arg->next)
             {
-                n++;
-                emit(g, "DEFVAR TF@%%p%u", n);
-                fprintf(g->out, "MOVE TF@%%p%u ", n);
-                bool ok = put_term(g, arg);
-                fputc('\n', g->out);
-                if (!ok)
+                if (!move_arg(g, ++n, arg))
                 {
                     return false;
                 }
@@ -374,6 +392,10 @@ static bool gen_args(Gen* g, const List* arg_lists, unsigned count)
         return true;
     }
 
+    if (first != NULL && !gen_expr(g, first))
+    {
+        return false;
+    }
     for (const Node* list = arg_lists->head; list != NULL; list = list->next)
     {
         for (const Node* arg = list->arg_list.args.head; arg != NULL;
@@ -620,7 +642,7 @@ static bool gen_builtin(Gen* g, const Node* call, const char* name,
     {
         return unsupported(arg);
     }
-    if (!gen_args(g, arg_lists, count))
+    if (!gen_args(g, NULL, arg_lists, count))
     {
         return false;
     }
@@ -638,6 +660,22 @@ static bool gen_builtin(Gen* g, const Node* call, const char* name,
         emit(g, "PUSHS TF@%%r");
     }
     return true;
+}
+
+/* Handles the result of a call just made: a Unit callee leaves nothing, so a
+ * caller that wants the value () pushes nil@nil itself; a caller that
+ * ignores the value of any other callee pops it into GF@%tmp. */
+static void call_result(Gen* g, Type ret_type, bool want_value)
+{
+    bool callee_unit = ret_type == TY_UNIT;
+    if (want_value && callee_unit)
+    {
+        emit(g, "PUSHS nil@nil");
+    }
+    else if (!want_value && !callee_unit)
+    {
+        emit(g, "POPS GF@%%tmp");
+    }
 }
 
 /* Generates a call of a user function. With want_value the call leaves its
@@ -659,21 +697,89 @@ static bool gen_call(Gen* g, const Node* call, const char* name,
                 name, call->pos.line, call->pos.col);
         return false;
     }
-    if (!gen_args(g, arg_lists, count))
+    if (!gen_args(g, NULL, arg_lists, count))
     {
         return false;
     }
     emit(g, "CALL $%s", name);
+    call_result(g, callee->func_def.ret_type, want_value);
+    return true;
+}
 
-    bool callee_unit = callee->func_def.ret_type == TY_UNIT;
-    if (want_value && callee_unit)
+/* The name of type in IFJ26, part of the label of an extension method */
+static const char* type_name(Type type)
+{
+    switch (type)
     {
-        emit(g, "PUSHS nil@nil");
+    case TY_INT:
+        return "Int";
+    case TY_DOUBLE:
+        return "Double";
+    case TY_STRING:
+        return "String";
+    case TY_UNIT:
+        return "Unit";
+    case TY_BOOL:
+        return "Boolean";
+    default:
+        return "Unknown";
     }
-    else if (!want_value && !callee_unit)
+}
+
+/* Returns the extension method name of the type receiver, NULL if there is
+ * none (a program semantic analysis would reject). */
+static const Node* find_method(const Gen* g, Type receiver, const char* name)
+{
+    for (const Node* item = g->program->program.items.head; item != NULL;
+         item = item->next)
     {
-        emit(g, "POPS GF@%%tmp");
+        if (item->kind != N_EXT_BLOCK)
+        {
+            continue;
+        }
+        const Node* param = item->ext_block.receiver;
+        if (param == NULL || param->param.type != receiver)
+        {
+            continue;
+        }
+        for (const Node* method = item->ext_block.methods.head; method != NULL;
+             method = method->next)
+        {
+            if (strcmp(method->ext_method.name, name) == 0)
+            {
+                return method;
+            }
+        }
     }
+    return NULL;
+}
+
+/* Generates receiver.name(...) of an extension method (EXTKW, Spec 5.9,
+ * p.16): a call whose first argument TF@%p1 is the receiver, evaluated
+ * before the other arguments, of the function $<Type>%<name> - '%' keeps the
+ * label apart from user functions, the type from methods of other types.
+ * Results as in gen_call. False on failure. */
+static bool gen_method_call(Gen* g, const Node* expr, bool want_value)
+{
+    const Node* receiver = expr->member.receiver;
+    const Node* method = find_method(g, receiver->type, expr->member.name);
+    if (method == NULL)
+    {
+        return unsupported(expr);
+    }
+    unsigned count = count_nested(&expr->member.arg_lists, false);
+    if (count != count_nested(&method->ext_method.param_lists, true))
+    {
+        fprintf(stderr, "codegen: wrong argument count for '%s' at %d:%d\n",
+                expr->member.name, expr->pos.line, expr->pos.col);
+        return false;
+    }
+    if (!gen_args(g, receiver, &expr->member.arg_lists, count + 1))
+    {
+        return false;
+    }
+    emit(g, "CALL $%s%%%s", type_name(receiver->type), method->ext_method.name);
+    call_result(g, method->ext_method.ret_type, want_value);
     return true;
 }
 
@@ -739,22 +845,29 @@ static const Member* find_member(Type receiver, const char* name)
     return NULL;
 }
 
-/* Generates receiver.name (N_MEMBER). The receiver is evaluated onto the data
- * stack before CREATEFRAME, since it may call a function itself, and then
- * becomes TF@%p1 of a fresh TF the member code works in, exactly as the
- * argument of a built-in function. With want_value the result is left on the
- * data stack. False for a member semantic analysis did not resolve. */
+/* Generates receiver.name (N_MEMBER): a value member, or else a call of an
+ * extension method, in the order semantic analysis resolves them (a value
+ * member is written without an argument list). The receiver of a value
+ * member is evaluated onto the data stack before CREATEFRAME, since it may
+ * call a function itself, and then becomes TF@%p1 of a fresh TF the member
+ * code works in, exactly as the argument of a built-in function. With
+ * want_value the result is left on the data stack. False for a member
+ * semantic analysis did not resolve. */
 static bool gen_member(Gen* g, const Node* expr, bool want_value)
 {
     const Node* receiver = expr->member.receiver;
+    if (receiver == NULL || receiver->type == TY_UNKNOWN)
+    {
+        return unsupported(expr);
+    }
     const Member* member = NULL;
-    if (receiver != NULL && expr->member.arg_lists.head == NULL)
+    if (expr->member.arg_lists.head == NULL)
     {
         member = find_member(receiver->type, expr->member.name);
     }
-    if (member == NULL || receiver->type == TY_UNKNOWN)
+    if (member == NULL)
     {
-        return unsupported(expr);
+        return gen_method_call(g, expr, want_value);
     }
     if (!gen_expr(g, receiver))
     {
@@ -1548,13 +1661,21 @@ static bool gen_body(Gen* g, const Node* body)
     return true;
 }
 
-/* Makes the parameters of func visible as LF@%p1, LF@%p2, ... in the order
- * of all its parameter lists. False if allocation fails. */
-static bool bind_params(Gen* g, const Node* func)
+/* Makes the parameters visible as LF@%p1, LF@%p2, ... in the order of all
+ * the parameter lists; the receiver of an extension method, unless NULL,
+ * comes first. False if allocation fails. */
+static bool bind_params(Gen* g, const Node* receiver, const List* param_lists)
 {
     unsigned n = 0;
-    for (const Node* list = func->func_def.param_lists.head; list != NULL;
-         list = list->next)
+    if (receiver != NULL)
+    {
+        Binding b = {receiver->param.name, ++n, true};
+        if (!bind(g, b))
+        {
+            return false;
+        }
+    }
+    for (const Node* list = param_lists->head; list != NULL; list = list->next)
     {
         for (const Node* param = list->param_list.params.head; param != NULL;
              param = param->next)
@@ -1569,29 +1690,61 @@ static bool bind_params(Gen* g, const Node* func)
     return true;
 }
 
-/* Generates one function definition. The caller prepares TF with
- * CREATEFRAME before CALL; the function turns it into its LF and gives it
- * back on return. False on failure. */
-static bool gen_function(Gen* g, const Node* func)
+/* Generates the code of a function or an extension method that follows its
+ * label. The caller prepares TF with CREATEFRAME before CALL; the code turns
+ * it into its LF and gives it back on return. False on failure. */
+static bool gen_routine(Gen* g, const Node* receiver, const List* param_lists,
+                        Type ret_type, const Node* body)
 {
-    emit(g, "LABEL $%s", func->func_def.name);
     emit(g, "PUSHFRAME");
 
     g->binding_count = 0;
     g->var_count = 0;
-    g->returns_unit = func->func_def.ret_type == TY_UNIT;
-    if (func->func_def.body != NULL)
+    g->returns_unit = ret_type == TY_UNIT;
+    if (body != NULL)
     {
-        declare_locals(g, func->func_def.body);
+        declare_locals(g, body);
     }
     g->var_count = 0;
 
-    if (!bind_params(g, func) || !gen_body(g, func->func_def.body))
+    if (!bind_params(g, receiver, param_lists) || !gen_body(g, body))
     {
         return false;
     }
     emit(g, "POPFRAME");
     emit(g, "RETURN");
+    return true;
+}
+
+/* Generates one function definition. False on failure. */
+static bool gen_function(Gen* g, const Node* func)
+{
+    emit(g, "LABEL $%s", func->func_def.name);
+    return gen_routine(g, NULL, &func->func_def.param_lists,
+                       func->func_def.ret_type, func->func_def.body);
+}
+
+/* Generates the methods of an extension block (EXTKW, Spec 5.9, p.16): each
+ * one is a function $<Type>%<name> whose receiver is its first parameter,
+ * see gen_method_call. False on failure. */
+static bool gen_extension(Gen* g, const Node* ext)
+{
+    const Node* receiver = ext->ext_block.receiver;
+    if (receiver == NULL || receiver->kind != N_PARAM)
+    {
+        return unsupported(ext);
+    }
+    for (const Node* method = ext->ext_block.methods.head; method != NULL;
+         method = method->next)
+    {
+        emit(g, "LABEL $%s%%%s", type_name(receiver->param.type),
+             method->ext_method.name);
+        if (!gen_routine(g, receiver, &method->ext_method.param_lists,
+                         method->ext_method.ret_type, method->ext_method.body))
+        {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -1646,8 +1799,19 @@ int codegen_generate(const Node* program, FILE* out)
     for (const Node* item = program->program.items.head; item != NULL;
          item = item->next)
     {
-        bool ok = item->kind == N_FUNC_DEF ? gen_function(&g, item)
-                                           : unsupported(item);
+        bool ok;
+        if (item->kind == N_FUNC_DEF)
+        {
+            ok = gen_function(&g, item);
+        }
+        else if (item->kind == N_EXT_BLOCK)
+        {
+            ok = gen_extension(&g, item);
+        }
+        else
+        {
+            ok = unsupported(item);
+        }
         if (!ok)
         {
             free(g.bindings);
