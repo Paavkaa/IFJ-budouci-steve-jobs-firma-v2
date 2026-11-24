@@ -197,7 +197,8 @@ static bool check_var_def(Sem* s, Node* st)
     st->type = type;
 
     SymVar var = {
-        .name = st->var_def.name, .type = type, .is_var = st->var_def.is_var};
+        .name = st->var_def.name, .type = type, .is_var = st->var_def.is_var
+    };
     return define_var(s, var, st->pos);
 }
 
@@ -399,14 +400,14 @@ static Type check_stmt(Sem* s, Node* st, bool* returns)
     case N_ASSIGN:
         return check_assign(s, st) ? TY_UNIT : TY_UNKNOWN;
     case N_EXPR_STMT:
-    {
-        Node* value = sem_check_expr(s, st->expr_stmt.expr);
-        if (value == NULL)
-            return TY_UNKNOWN;
-        st->expr_stmt.expr = value;
-        st->type = value->type;
-        return value->type;
-    }
+        {
+            Node* value = sem_check_expr(s, st->expr_stmt.expr);
+            if (value == NULL)
+                return TY_UNKNOWN;
+            st->expr_stmt.expr = value;
+            st->type = value->type;
+            return value->type;
+        }
     case N_CALL_STMT:
         if (sem_check_call(s, st) == NULL)
             return TY_UNKNOWN;
@@ -752,52 +753,56 @@ static bool collect_signatures(Sem* s, Node* program)
 
 /* --- the second pass: bodies --- */
 
-static bool resolve_callees(Sem* s, const Node* node);
+/* Called by walk_callees for every function called in a body; ctx is the
+ * caller's own state. Returns false on an error, which ends the walk. */
+typedef bool (*CalleeVisit)(Sem* s, SymFunc* callee, void* ctx);
 
-/* Goes into the body of the called function when its return type is not
- * in its header and has not been inferred yet */
-static bool resolve_name(Sem* s, const char* name)
+static bool walk_callees(Sem* s, const Node* node, CalleeVisit visit, void* ctx);
+
+/* Visits the function of that name. NULL is not an error here: the name may
+ * be a local variable or a built-in function, the check of the body decides
+ * that. */
+static bool visit_name(Sem* s, const char* name, CalleeVisit visit, void* ctx)
 {
     SymFunc* fn = func_table_lookup(s->funcs, name);
-    if (fn == NULL || fn->has_ret_type)
+    if (fn == NULL)
         return true;
-    return sem_check_function(s, fn);
+    return visit(s, fn, ctx);
 }
 
 /* The same for a member call. The type of the receiver is not known at
  * this point, so the method of that name is taken for every receiver type;
  * there are five of them. */
-static bool resolve_member(Sem* s, const char* name)
+static bool visit_member(Sem* s, const char* name, CalleeVisit visit,
+                         void* ctx)
 {
     for (int i = 0; i < TY_UNKNOWN; i++)
     {
         SymFunc* method = func_table_lookup_method(s->funcs, (Type)i, name);
-        if (method == NULL || method->has_ret_type)
-            continue;
-        if (!sem_check_function(s, method))
+        if (method != NULL && !visit(s, method, ctx))
             return false;
     }
     return true;
 }
 
-static bool resolve_each(Sem* s, const List* list)
+static bool walk_each(Sem* s, const List* list, CalleeVisit visit, void* ctx)
 {
     for (const Node* item = list->head; item != NULL; item = item->next)
     {
-        if (!resolve_callees(s, item))
+        if (!walk_callees(s, item, visit, ctx))
             return false;
     }
     return true;
 }
 
 /*
-Walks the body and fills in the return types of the functions called in it.
-This happens before the scope of that body is opened, so no body is ever
-checked nested inside another one - the inner body would see the local
-variables of the outer one. sem_check_function recognizes a cycle by the
-resolving flag (#42).
+Walks the body and calls visit for every function called in it, annotated or
+not - what to do with it is up to visit. Filling in the return types
+(resolve_visit) happens before the scope of that body is opened, so no body
+is ever checked nested inside another one - the inner body would see the
+local variables of the outer one.
 */
-static bool resolve_callees(Sem* s, const Node* node)
+static bool walk_callees(Sem* s, const Node* node, CalleeVisit visit, void* ctx)
 {
     if (node == NULL || s->err != 0)
         return s->err == 0;
@@ -805,57 +810,162 @@ static bool resolve_callees(Sem* s, const Node* node)
     switch (node->kind)
     {
     case N_IDENT:
-        return resolve_name(s, node->ident.name);
+        return visit_name(s, node->ident.name, visit, ctx);
     case N_CALL:
-        return resolve_name(s, node->call.name) &&
-               resolve_each(s, &node->call.arg_lists);
+        return visit_name(s, node->call.name, visit, ctx) &&
+               walk_each(s, &node->call.arg_lists, visit, ctx);
     case N_CALL_STMT:
-        return resolve_name(s, node->call_stmt.name) &&
-               resolve_each(s, &node->call_stmt.arg_lists);
+        return visit_name(s, node->call_stmt.name, visit, ctx) &&
+               walk_each(s, &node->call_stmt.arg_lists, visit, ctx);
     case N_MEMBER:
-        return resolve_member(s, node->member.name) &&
-               resolve_callees(s, node->member.receiver) &&
-               resolve_each(s, &node->member.arg_lists);
+        return visit_member(s, node->member.name, visit, ctx) &&
+               walk_callees(s, node->member.receiver, visit, ctx) &&
+               walk_each(s, &node->member.arg_lists, visit, ctx);
     case N_ARG_LIST:
-        return resolve_each(s, &node->arg_list.args);
+        return walk_each(s, &node->arg_list.args, visit, ctx);
     case N_BLOCK:
-        return resolve_each(s, &node->block.stmts);
+        return walk_each(s, &node->block.stmts, visit, ctx);
     case N_VAR_DEF:
-        return resolve_callees(s, node->var_def.init);
+        return walk_callees(s, node->var_def.init, visit, ctx);
     case N_ASSIGN:
-        return resolve_callees(s, node->assign.value);
+        return walk_callees(s, node->assign.value, visit, ctx);
     case N_EXPR_STMT:
-        return resolve_callees(s, node->expr_stmt.expr);
+        return walk_callees(s, node->expr_stmt.expr, visit, ctx);
     case N_RETURN_STMT:
-        return resolve_callees(s, node->return_stmt.value);
+        return walk_callees(s, node->return_stmt.value, visit, ctx);
     case N_IF_STMT:
-        return resolve_callees(s, node->if_stmt.cond) &&
-               resolve_callees(s, node->if_stmt.then_body) &&
-               resolve_callees(s, node->if_stmt.else_body);
+        return walk_callees(s, node->if_stmt.cond, visit, ctx) &&
+               walk_callees(s, node->if_stmt.then_body, visit, ctx) &&
+               walk_callees(s, node->if_stmt.else_body, visit, ctx);
     case N_IF_EXPR:
-        return resolve_callees(s, node->if_expr.cond) &&
-               resolve_callees(s, node->if_expr.then_body) &&
-               resolve_callees(s, node->if_expr.else_body);
+        return walk_callees(s, node->if_expr.cond, visit, ctx) &&
+               walk_callees(s, node->if_expr.then_body, visit, ctx) &&
+               walk_callees(s, node->if_expr.else_body, visit, ctx);
     case N_WHILE_STMT:
-        return resolve_callees(s, node->while_stmt.cond) &&
-               resolve_callees(s, node->while_stmt.body);
+        return walk_callees(s, node->while_stmt.cond, visit, ctx) &&
+               walk_callees(s, node->while_stmt.body, visit, ctx);
     case N_FOR_STMT:
-        return resolve_callees(s, node->for_stmt.from) &&
-               resolve_callees(s, node->for_stmt.to) &&
-               resolve_callees(s, node->for_stmt.step) &&
-               resolve_each(s, &node->for_stmt.guards) &&
-               resolve_callees(s, node->for_stmt.body);
+        return walk_callees(s, node->for_stmt.from, visit, ctx) &&
+               walk_callees(s, node->for_stmt.to, visit, ctx) &&
+               walk_callees(s, node->for_stmt.step, visit, ctx) &&
+               walk_each(s, &node->for_stmt.guards, visit, ctx) &&
+               walk_callees(s, node->for_stmt.body, visit, ctx);
     case N_BIN_OP:
-        return resolve_callees(s, node->bin_op.lhs) &&
-               resolve_callees(s, node->bin_op.rhs);
+        return walk_callees(s, node->bin_op.lhs, visit, ctx) &&
+               walk_callees(s, node->bin_op.rhs, visit, ctx);
     case N_UNARY_OP:
-        return resolve_callees(s, node->unary_op.operand);
+        return walk_callees(s, node->unary_op.operand, visit, ctx);
     case N_CAST:
-        return resolve_callees(s, node->cast.operand);
+        return walk_callees(s, node->cast.operand, visit, ctx);
     default:
         /* literals and the nodes that cannot occur in a body */
         return true;
     }
+}
+
+/* Goes into the body of the called function when its return type is not
+ * in its header and has not been inferred yet. sem_check_function
+ * recognizes a cycle by the resolving flag (#42). */
+static bool resolve_visit(Sem* s, SymFunc* callee, void* ctx)
+{
+    (void)ctx;
+    if (callee->has_ret_type)
+        return true;
+    return sem_check_function(s, callee);
+}
+
+/*
+A return type annotation is mandatory for every function in a call cycle,
+direct or indirect (Spec 2.3, p.6). The inference cannot tell that on its own:
+a cycle that passes through an annotated function is never entered (#170).
+So the call graph is searched for its strongly connected components by
+Tarjan's algorithm - a component of more than one function is a cycle, a
+single function is one only when it calls itself.
+*/
+
+/* State of Tarjan's search, the ctx of scc_edge */
+typedef struct
+{
+    SymFunc* caller; /* function whose body is being walked */
+    int next_index;  /* scc_index of the next function visited */
+    SymFunc** stack; /* functions of the components not closed yet */
+    size_t top;      /* number of functions on the stack */
+} Tarjan;
+
+static bool scc_connect(Sem* s, SymFunc* fn, Tarjan* t);
+
+static bool fail_cycle(Sem* s, const SymFunc* fn)
+{
+    return sem_fail(s, SEM_ERR_TYPE, fn->def->pos,
+                    "%s needs a return type annotation, it is part of a call "
+                    "cycle",
+                    fn->name);
+}
+
+/* The edge from t->caller to callee */
+static bool scc_edge(Sem* s, SymFunc* callee, void* ctx)
+{
+    Tarjan* t = ctx;
+    SymFunc* caller = t->caller;
+
+    if (callee == caller)
+    {
+        /* direct recursion, the one cycle a component cannot show */
+        if (!caller->has_ret_type)
+            return fail_cycle(s, caller);
+        return true;
+    }
+
+    if (callee->scc_index == 0)
+    {
+        if (!scc_connect(s, callee, t))
+            return false;
+        if (callee->scc_low < caller->scc_low)
+            caller->scc_low = callee->scc_low;
+    }
+    else if (callee->on_stack && callee->scc_index < caller->scc_low)
+    {
+        /* its component is still open, so it is one with the caller's; a
+         * closed component is not part of any cycle through the caller */
+        caller->scc_low = callee->scc_index;
+    }
+    return true;
+}
+
+/* Visits fn and closes its component when fn turns out to be its root */
+static bool scc_connect(Sem* s, SymFunc* fn, Tarjan* t)
+{
+    fn->scc_index = fn->scc_low = t->next_index++;
+    t->stack[t->top++] = fn;
+    fn->on_stack = true;
+
+    SymFunc* outer = t->caller;
+    t->caller = fn;
+    bool ok = walk_callees(s, *fn_body(fn), scc_edge, t);
+    t->caller = outer;
+    if (!ok)
+        return false;
+
+    if (fn->scc_low != fn->scc_index)
+        return true;
+
+    /* the whole component comes off the stack before anything is
+     * reported */
+    size_t size = 0;
+    SymFunc* untyped = NULL;
+    SymFunc* w;
+    do
+    {
+        w = t->stack[--t->top];
+        w->on_stack = false;
+        size++;
+        if (!w->has_ret_type)
+            untyped = w;
+    } while (w != fn);
+
+    if (size > 1 && untyped != NULL)
+        return fail_cycle(s, untyped);
+    return true;
 }
 
 /*
@@ -868,9 +978,11 @@ static bool bind_params(Sem* s, SymFunc* fn)
 {
     if (fn->recv != NULL)
     {
-        SymVar recv = {.name = fn->recv->param.name,
-                       .type = fn->recv->param.type,
-                       .is_var = false};
+        SymVar recv = {
+            .name = fn->recv->param.name,
+            .type = fn->recv->param.type,
+            .is_var = false
+        };
         if (!define_var(s, recv, fn->recv->pos))
             return false;
     }
@@ -882,9 +994,11 @@ static bool bind_params(Sem* s, SymFunc* fn)
         for (const Node* param = list->param_list.params.head; param != NULL;
              param = param->next)
         {
-            SymVar var = {.name = param->param.name,
-                          .type = param->param.type,
-                          .is_var = false};
+            SymVar var = {
+                .name = param->param.name,
+                .type = param->param.type,
+                .is_var = false
+            };
             if (!define_var(s, var, param->pos))
                 return false;
         }
@@ -958,7 +1072,7 @@ bool sem_check_function(Sem* s, SymFunc* fn)
                         fn->name);
     fn->resolving = true;
 
-    if (!resolve_callees(s, *fn_body(fn)))
+    if (!walk_callees(s, *fn_body(fn), resolve_visit, NULL))
         return false;
 
     if (!scope_stack_push(s->scopes))
@@ -981,7 +1095,7 @@ Type sem_ret_type(Sem* s, SymFunc* fn, Pos pos)
     if (fn->ret_type != TY_UNKNOWN)
         return fn->ret_type;
     /* The return types of the called functions are filled in before the
-     * body is checked (resolve_callees), so an unknown type here means a
+     * body is checked (resolve_visit), so an unknown type here means a
      * call cycle with no annotation - it never means "try again" (#42). */
     sem_fail(s, SEM_ERR_TYPE, pos,
              "%s needs a return type annotation, it is part of a call cycle",

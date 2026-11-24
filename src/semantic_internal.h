@@ -47,9 +47,9 @@ assignment.
 typedef struct
 {
     ScopeStack* scopes; /* the scopes open in the body being checked */
-    FuncTable* funcs;   /* the signatures from the first pass */
-    SymFunc* fn;        /* function whose body is being checked, else NULL */
-    int err;            /* first error reported, 0 while all is well */
+    FuncTable* funcs; /* the signatures from the first pass */
+    SymFunc* fn; /* function whose body is being checked, else NULL */
+    int err; /* first error reported, 0 while all is well */
 } Sem;
 
 /* Records and prints an error; returns false, so it can be returned straight

@@ -105,6 +105,13 @@ typedef struct
     bool resolving;   /* its return type is being inferred, again means a
                        * call cycle with no annotation (error 6) */
     bool checked;     /* its body has been checked, once is enough */
+
+    /* Tarjan's search for the strongly connected components of the call
+     * graph: a function in a call cycle needs a return type annotation
+     * (Spec 2.3, p.6, #170). Zero from the first pass means unvisited. */
+    int scc_index; /* order of the visit, from 1 */
+    int scc_low;   /* lowest scc_index reachable from here */
+    bool on_stack; /* still on the stack of the search */
 } SymFunc;
 
 typedef struct FuncTable FuncTable;
