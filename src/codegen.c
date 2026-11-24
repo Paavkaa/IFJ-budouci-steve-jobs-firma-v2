@@ -418,6 +418,13 @@ static void builtin_read_double(Gen* g)
     gen_read(g, "float", "float@0x0p+0");
 }
 
+/* readBoolean() (BOOLTHEN, Spec 5.2, p.10): READ gives nil for everything
+ * but exactly "true" and "false", EOF included, and that reads as false. */
+static void builtin_read_boolean(Gen* g)
+{
+    gen_read(g, "bool", "bool@false");
+}
+
 static void builtin_str_length(Gen* g)
 {
     emit(g, "STRLEN TF@%%r TF@%%p1");
@@ -553,6 +560,7 @@ static const Builtin builtins[] = {
     {"readLine", 0, builtin_read_line, NULL},
     {"readInt", 0, builtin_read_int, NULL},
     {"readDouble", 0, builtin_read_double, NULL},
+    {"readBoolean", 0, builtin_read_boolean, NULL},
     {"strLength", 1, builtin_str_length, NULL},
     {"subStr", 3, builtin_sub_str, NULL},
     {"ord", 2, builtin_ord, NULL},
