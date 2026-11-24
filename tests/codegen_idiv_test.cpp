@@ -193,20 +193,48 @@ class IntDivTest : public CodegenTest
     }
 };
 
+// The correction must not depend on how IDIV rounds (#169), so the results
+// are checked under both
+const IdivRounding kRoundings[] = {IdivRounding::Floor,
+                                   IdivRounding::TowardZero};
+
 TEST_F(IntDivTest, RoundsTowardZeroForEverySignCombination)
 {
-    // The four cases of the issue; bare IDIV would give -4 for the first two
-    EXPECT_EQ(Run(-7, 2), -3);
-    EXPECT_EQ(Run(7, -2), -3);
-    EXPECT_EQ(Run(7, 2), 3);
-    EXPECT_EQ(Run(-7, -2), 3);
+    for (IdivRounding rounding : kRoundings)
+    {
+        SCOPED_TRACE(rounding == IdivRounding::Floor ? "floor" : "toward 0");
+        // The four cases of #58; a floor IDIV alone gives -4 for the first
+        // two
+        EXPECT_EQ(Run(-7, 2, rounding), -3);
+        EXPECT_EQ(Run(7, -2, rounding), -3);
+        EXPECT_EQ(Run(7, 2, rounding), 3);
+        EXPECT_EQ(Run(-7, -2, rounding), 3);
+    }
+}
+
+// A quotient that truncates to zero: the old correction made -1 / 3 into 1
+// under the ic26int IDIV (#169)
+TEST_F(IntDivTest, QuotientTruncatedToZeroStaysZero)
+{
+    for (IdivRounding rounding : kRoundings)
+    {
+        SCOPED_TRACE(rounding == IdivRounding::Floor ? "floor" : "toward 0");
+        EXPECT_EQ(Run(-1, 3, rounding), 0);
+        EXPECT_EQ(Run(1, -3, rounding), 0);
+        EXPECT_EQ(Run(1, 3, rounding), 0);
+    }
 }
 
 TEST_F(IntDivTest, ExactDivisionIsLeftAlone)
 {
-    EXPECT_EQ(Run(-8, 2), -4);
-    EXPECT_EQ(Run(8, -2), -4);
-    EXPECT_EQ(Run(0, -5), 0);
+    for (IdivRounding rounding : kRoundings)
+    {
+        SCOPED_TRACE(rounding == IdivRounding::Floor ? "floor" : "toward 0");
+        EXPECT_EQ(Run(-8, 2, rounding), -4);
+        EXPECT_EQ(Run(8, -2, rounding), -4);
+        EXPECT_EQ(Run(6, -2, rounding), -3);
+        EXPECT_EQ(Run(0, -5, rounding), 0);
+    }
 }
 
 TEST_F(IntDivTest, ResultIsTheOnlyValueLeftOnTheStack)
