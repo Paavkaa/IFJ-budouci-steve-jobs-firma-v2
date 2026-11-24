@@ -757,15 +757,34 @@ static bool collect_signatures(Sem* s, Node* program)
 
 /* --- the second pass: bodies --- */
 
-/* Called by walk_callees for every function called in a body; ctx is the
- * caller's own state. Returns false on an error, which ends the walk. */
+/**
+ * @brief Callback for a function called in a body.
+ *
+ * walk_callees calls it for every called function, for_each_function for
+ * every function of the program.
+ *
+ * @param s      state of the analysis
+ * @param callee the function, never NULL
+ * @param ctx    the caller's own state, passed through unchanged
+ * @return false on an error, which ends the walk
+ */
 typedef bool (*CalleeVisit)(Sem* s, SymFunc* callee, void* ctx);
 
-static bool walk_callees(Sem* s, const Node* node, CalleeVisit visit, void* ctx);
+static bool walk_callees(Sem* s, const Node* node, CalleeVisit visit,
+                         void* ctx);
 
-/* Visits the function of that name. NULL is not an error here: the name may
- * be a local variable or a built-in function, the check of the body decides
- * that. */
+/**
+ * @brief Visits the user function of the given name.
+ *
+ * A name that is not in the table is not an error here: it may be a local
+ * variable or a built-in function, the check of the body decides that.
+ *
+ * @param s     state of the analysis
+ * @param name  name used in the body
+ * @param visit called for the function when there is one
+ * @param ctx   passed to visit
+ * @return the result of visit, true when there is no such function
+ */
 static bool visit_name(Sem* s, const char* name, CalleeVisit visit, void* ctx)
 {
     SymFunc* fn = func_table_lookup(s->funcs, name);
@@ -774,9 +793,19 @@ static bool visit_name(Sem* s, const char* name, CalleeVisit visit, void* ctx)
     return visit(s, fn, ctx);
 }
 
-/* The same for a member call. The type of the receiver is not known at
- * this point, so the method of that name is taken for every receiver type;
- * there are five of them. */
+/**
+ * @brief Visits the extension methods a member call may mean.
+ *
+ * The type of the receiver is not known before the body is checked, so the
+ * method of that name is taken for every receiver type; there are five of
+ * them.
+ *
+ * @param s     state of the analysis
+ * @param name  name of the member
+ * @param visit called for every method of that name
+ * @param ctx   passed to visit
+ * @return false as soon as visit returns false
+ */
 static bool visit_member(Sem* s, const char* name, CalleeVisit visit,
                          void* ctx)
 {
@@ -789,6 +818,11 @@ static bool visit_member(Sem* s, const char* name, CalleeVisit visit,
     return true;
 }
 
+/**
+ * @brief walk_callees for every node of a list.
+ *
+ * @return false as soon as one of the walks fails
+ */
 static bool walk_each(Sem* s, const List* list, CalleeVisit visit, void* ctx)
 {
     for (const Node* item = list->head; item != NULL; item = item->next)
@@ -799,13 +833,20 @@ static bool walk_each(Sem* s, const List* list, CalleeVisit visit, void* ctx)
     return true;
 }
 
-/*
-Walks the body and calls visit for every function called in it, annotated or
-not - what to do with it is up to visit. Filling in the return types
-(resolve_visit) happens before the scope of that body is opened, so no body
-is ever checked nested inside another one - the inner body would see the
-local variables of the outer one.
-*/
+/**
+ * @brief Calls visit for every function called in the subtree.
+ *
+ * Annotated or not, what to do with the function is up to visit. Filling in
+ * the return types (resolve_visit) happens before the scope of that body is
+ * opened, so no body is ever checked nested inside another one - the inner
+ * body would see the local variables of the outer one.
+ *
+ * @param s     state of the analysis
+ * @param node  body or a part of it, may be NULL
+ * @param visit called for every called function
+ * @param ctx   passed to visit
+ * @return false when visit failed or an error was already reported
+ */
 static bool walk_callees(Sem* s, const Node* node, CalleeVisit visit, void* ctx)
 {
     if (node == NULL || s->err != 0)
@@ -867,9 +908,16 @@ static bool walk_callees(Sem* s, const Node* node, CalleeVisit visit, void* ctx)
     }
 }
 
-/* Goes into the body of the called function when its return type is not
- * in its header and has not been inferred yet. sem_check_function
- * recognizes a cycle by the resolving flag (#42). */
+/**
+ * @brief CalleeVisit that infers the return type of a called function.
+ *
+ * Goes into the body of the called function when its return type is not in
+ * its header and has not been inferred yet. sem_check_function recognizes a
+ * cycle by the resolving flag (#42).
+ *
+ * @param ctx unused
+ * @return false on an error in the body of callee
+ */
 static bool resolve_visit(Sem* s, SymFunc* callee, void* ctx)
 {
     (void)ctx;
@@ -887,17 +935,22 @@ Tarjan's algorithm - a component of more than one function is a cycle, a
 single function is one only when it calls itself.
 */
 
-/* State of Tarjan's search, the ctx of scc_edge */
+/** @brief State of Tarjan's search, the ctx of scc_edge and scc_root */
 typedef struct
 {
-    SymFunc* caller; /* function whose body is being walked */
-    int next_index;  /* scc_index of the next function visited */
-    SymFunc** stack; /* functions of the components not closed yet */
-    size_t top;      /* number of functions on the stack */
+    SymFunc* caller; /**< function whose body is being walked */
+    int next_index;  /**< scc_index of the next function visited */
+    SymFunc** stack; /**< functions of the components not closed yet */
+    size_t top;      /**< number of functions on the stack */
 } Tarjan;
 
 static bool scc_connect(Sem* s, SymFunc* fn, Tarjan* t);
 
+/**
+ * @brief Reports that fn is in a call cycle without a return type.
+ *
+ * @return false, so it can be returned straight away
+ */
 static bool fail_cycle(Sem* s, const SymFunc* fn)
 {
     return sem_fail(s, SEM_ERR_TYPE, fn->def->pos,
@@ -906,7 +959,19 @@ static bool fail_cycle(Sem* s, const SymFunc* fn)
                     fn->name);
 }
 
-/* The edge from t->caller to callee */
+/**
+ * @brief CalleeVisit for the call graph edge from t->caller to callee.
+ *
+ * An unvisited callee is visited and passes its scc_low to the caller; a
+ * callee still on the stack is in the caller's component, so its scc_index
+ * lowers the caller's scc_low. A call of the function itself is direct
+ * recursion and is decided right here.
+ *
+ * @param s      state of the analysis
+ * @param callee the called function
+ * @param ctx    the Tarjan state
+ * @return false on an error
+ */
 static bool scc_edge(Sem* s, SymFunc* callee, void* ctx)
 {
     Tarjan* t = ctx;
@@ -936,7 +1001,20 @@ static bool scc_edge(Sem* s, SymFunc* callee, void* ctx)
     return true;
 }
 
-/* Visits fn and closes its component when fn turns out to be its root */
+/**
+ * @brief Visits fn and closes its component when fn is its root.
+ *
+ * The functions called in the body are visited first (scc_edge). When
+ * fn->scc_low stays fn->scc_index, fn is the root of a strongly connected
+ * component and the component is popped off the stack; one of more than one
+ * function is a call cycle.
+ *
+ * @param s  state of the analysis
+ * @param fn an unvisited function
+ * @param t  the Tarjan state
+ * @return false on an error, error 6 for a function of a cycle without a
+ *         return type
+ */
 static bool scc_connect(Sem* s, SymFunc* fn, Tarjan* t)
 {
     fn->scc_index = fn->scc_low = t->next_index++;
@@ -972,9 +1050,19 @@ static bool scc_connect(Sem* s, SymFunc* fn, Tarjan* t)
     return true;
 }
 
-/* Calls visit for every function and extension method of the program, in
- * source order. The FuncTable cannot be walked, so this goes through the
- * definitions and looks each of them up. */
+/**
+ * @brief Calls visit for every function and extension method of the program.
+ *
+ * In source order. The FuncTable cannot be walked, so this goes through the
+ * definitions and looks each of them up.
+ *
+ * @param s       state of the analysis, after the first pass
+ * @param program N_PROGRAM
+ * @param visit   called for every function
+ * @param ctx     passed to visit
+ * @return false as soon as visit fails, or for a definition missing from the
+ *         table (error 99)
+ */
 static bool for_each_function(Sem* s, Node* program, CalleeVisit visit,
                               void* ctx)
 {
@@ -1010,6 +1098,12 @@ static bool for_each_function(Sem* s, Node* program, CalleeVisit visit,
     return true;
 }
 
+/**
+ * @brief CalleeVisit that counts the functions.
+ *
+ * @param ctx size_t counter to increment
+ * @return always true
+ */
 static bool count_visit(Sem* s, SymFunc* fn, void* ctx)
 {
     (void)s;
@@ -1018,7 +1112,15 @@ static bool count_visit(Sem* s, SymFunc* fn, void* ctx)
     return true;
 }
 
-/* Starts the search in every function not reached from an earlier one */
+/**
+ * @brief CalleeVisit that starts Tarjan's search in fn.
+ *
+ * Only in a function not reached from an earlier one, the call graph does
+ * not have to be connected.
+ *
+ * @param ctx the Tarjan state
+ * @return false on an error
+ */
 static bool scc_root(Sem* s, SymFunc* fn, void* ctx)
 {
     if (fn->scc_index != 0)
@@ -1026,9 +1128,18 @@ static bool scc_root(Sem* s, SymFunc* fn, void* ctx)
     return scc_connect(s, fn, ctx);
 }
 
-/* Runs between the passes: it needs every signature, and it has to come
+/**
+ * @brief Checks that every function in a call cycle has a return type.
+ *
+ * Runs between the passes: it needs every signature, and it has to come
  * before the inference, which would otherwise type a function of a cycle
- * from an annotated one */
+ * from an annotated one (Spec 2.3, p.6, #170).
+ *
+ * @param s       state of the analysis, after the first pass
+ * @param program N_PROGRAM
+ * @return false on an error, error 6 for a cycle with a function without a
+ *         return type
+ */
 static bool check_call_cycles(Sem* s, Node* program)
 {
     size_t count = 0;
@@ -1183,12 +1294,25 @@ Type sem_ret_type(Sem* s, SymFunc* fn, Pos pos)
     return TY_UNKNOWN;
 }
 
+/**
+ * @brief CalleeVisit that checks the body of fn (second pass).
+ *
+ * @param ctx unused
+ * @return false on an error in the body
+ */
 static bool check_visit(Sem* s, SymFunc* fn, void* ctx)
 {
     (void)ctx;
     return sem_check_function(s, fn);
 }
 
+/**
+ * @brief The second pass: checks the body of every function and method.
+ *
+ * @param s       state of the analysis, after check_call_cycles
+ * @param program N_PROGRAM
+ * @return false on the first error
+ */
 static bool check_bodies(Sem* s, Node* program)
 {
     return for_each_function(s, program, check_visit, NULL);

@@ -687,17 +687,23 @@ static bool is_numeric(Type type)
     return type == TY_INT || type == TY_DOUBLE;
 }
 
-/* Divides the two int values on the data stack rounding toward zero as IFJ26
- * does (Spec 3, p.8). Spec 7.4.3, p.22 says IDIV rounds toward minus
- * infinity, but the reference interpreter ic26int truncates toward zero
- * (#169), so the correction must be right for both. It looks at the
- * remainder r = lhs - quotient * rhs: a quotient truncated toward zero leaves
- * r with the sign of lhs (or zero), a floor quotient that differs from it is
- * one less and leaves r with the opposite sign - only then is 1 added. The
- * operands are parked in GF@%lhs/GF@%rhs and the quotient in GF@%tmp as in
- * gen_non_strict, nothing in between can call a function; rhs is not needed
- * after r is computed, so GF@%rhs holds r. Division by zero stays the
- * interpreter's error 57 (Spec 6, p.18). */
+/**
+ * @brief Divides the two int values on the data stack rounding toward zero.
+ *
+ * IFJ26 rounds toward zero (Spec 3, p.8). Spec 7.4.3, p.22 says IDIV rounds
+ * toward minus infinity, but the reference interpreter ic26int truncates
+ * toward zero (#169), so the correction must be right for both. It looks at
+ * the remainder r = lhs - quotient * rhs: a quotient truncated toward zero
+ * leaves r with the sign of lhs (or zero), a floor quotient that differs from
+ * it is one less and leaves r with the opposite sign - only then is 1 added.
+ *
+ * The operands are parked in GF@%lhs/GF@%rhs and the quotient in GF@%tmp as
+ * in gen_non_strict, nothing in between can call a function; rhs is not
+ * needed after r is computed, so GF@%rhs holds r. Division by zero stays the
+ * interpreter's error 57 (Spec 6, p.18).
+ *
+ * @param g the generator; the quotient is left on the data stack
+ */
 static void gen_int_div(Gen* g)
 {
     unsigned n = ++g->label_count;
