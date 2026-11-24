@@ -11,13 +11,17 @@ Autori: xtmejvo00 - Vojtech Tmej, xpytlia00 - Adam Pytlik,
 #include "codegen.h"
 #include "lexer.h"
 #include "parser.h"
+#include "semantic.h"
+#include "symtable.h"
 
 /*
 Translator driver, a filter from stdin to stdout (#66): reads the whole
 program from stdin, parses it and writes the IFJcode26 translation to stdout.
 Diagnostics go to stderr and the exit code is the one of the first failing
-phase (Spec 6). Semantic analysis (#132) will run between the parser and the
-code generator on the same AST.
+phase (Spec 6). Semantic analysis (#132) runs between the parser and the code
+generator on the same AST and fills in the types codegen relies on. The
+driver owns the scope stack of the analysis (see semantic.h): it creates it
+once parsing succeeded and frees it after a success and an error alike.
 */
 int main(void)
 {
@@ -39,7 +43,22 @@ int main(void)
     }
     else
     {
-        code = codegen_generate(program, stdout);
+        ScopeStack* scopes = scope_stack_new();
+        if (scopes == NULL)
+        {
+            fprintf(stderr, "internal error: out of memory\n");
+            code = 99;
+        }
+        else
+        {
+            /* The analysis describes its own errors on stderr */
+            code = semantic_analyze(program, scopes);
+        }
+        if (code == 0)
+        {
+            code = codegen_generate(program, stdout);
+        }
+        scope_stack_free(scopes);
     }
 
     /* The AST lives in the arena; on failure parser_parse released it */

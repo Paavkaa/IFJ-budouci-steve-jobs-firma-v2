@@ -1,12 +1,13 @@
-// Tests for source code run through the parser and the code generator, the
-// way main.c chains them (#66), and for the literal () the parser builds.
-// There is no semantic analysis yet, so the programs avoid everything that
-// needs a resolved type (arithmetic, print, toStr).
+// Tests for source code run through the parser, semantic analysis and the
+// code generator, the way main.c chains them (#66), and for the literal ()
+// the parser builds.
 #include "codegen_test_util.h"
 
 extern "C" {
 #include "../src/lexer.h"
 #include "../src/parser.h"
+#include "../src/semantic.h"
+#include "../src/symtable.h"
 }
 
 using namespace cg;
@@ -17,20 +18,34 @@ using Lines = std::vector<std::string>;
 
 class PipelineTest : public CodegenTest {
   protected:
-    // Parses src and generates code from the AST; a parse error fails the
-    // test and returns an empty output.
-    static Output Translate(const std::string &src) {
+    // Runs src through the phases before codegen and returns the exit code
+    // of the first one that fails, 0 if all pass and *program is set.
+    static int Analyze(const std::string &src, Node **program) {
         FILE *stream = tmpfile();
         EXPECT_NE(stream, nullptr);
         fwrite(src.data(), 1, src.size(), stream);
         rewind(stream);
 
         lexer_init(stream);
-        Node *program = nullptr;
-        int code = parser_parse(&program);
+        int code = parser_parse(program);
         lexer_cleanup();
         fclose(stream);
+        if (code != 0) {
+            return code;
+        }
 
+        ScopeStack *scopes = scope_stack_new();
+        EXPECT_NE(scopes, nullptr);
+        code = semantic_analyze(*program, scopes);
+        scope_stack_free(scopes);
+        return code;
+    }
+
+    // Translates src like main.c; a failing phase fails the test and returns
+    // an empty output.
+    static Output Translate(const std::string &src) {
+        Node *program = nullptr;
+        int code = Analyze(src, &program);
         EXPECT_EQ(code, 0) << src;
         if (code != 0) {
             return Output{};
@@ -109,6 +124,44 @@ TEST_F(PipelineTest, ParsedLoopAndBranchCallAFunction) {
                "JUMPIFEQS %if2_else", "CREATEFRAME", "DEFVAR TF@%p1",
                "MOVE TF@%p1 string@x", "CALL $greet", "JUMP %if2_end",
                "LABEL %if2_else", "LABEL %if2_end", "POPFRAME", "RETURN"}));
+}
+
+TEST_F(PipelineTest, ArithmeticUsesTheTypesOfSemanticAnalysis) {
+    Output out = Translate("import ifj26.*\n"
+                           "@main def main(): Unit =\n"
+                           "  val x = 1 + 2\n"
+                           "  val d = 1.5 + 1\n");
+    ASSERT_EQ(out.rc, CODEGEN_OK);
+    EXPECT_EQ(Body(out, "main"),
+              (Lines{"PUSHFRAME", "DEFVAR LF@x$1", "DEFVAR LF@d$2",
+                     "PUSHS int@1", "PUSHS int@2", "ADDS", "POPS LF@x$1",
+                     "PUSHS float@0x1.8p+0", "PUSHS int@1", "INT2FLOATS",
+                     "ADDS", "POPS LF@d$2", "POPFRAME", "RETURN"}));
+}
+
+TEST_F(PipelineTest, PrintWritesItsArgument) {
+    Output out = Translate("import ifj26.*\n"
+                           "@main def main(): Unit =\n"
+                           "  print(\"hi\")\n");
+    ASSERT_EQ(out.rc, CODEGEN_OK);
+    EXPECT_EQ(Body(out, "main"),
+              (Lines{"PUSHFRAME", "CREATEFRAME", "DEFVAR TF@%p1",
+                     "MOVE TF@%p1 string@hi", "DEFVAR TF@%r", "WRITE TF@%p1",
+                     "MOVE TF@%r nil@nil", "POPFRAME", "RETURN"}));
+}
+
+TEST_F(PipelineTest, SemanticErrorStopsTheTranslation) {
+    Node *program = nullptr;
+    EXPECT_EQ(Analyze("import ifj26.*\n"
+                      "@main def main(): Unit =\n"
+                      "  print(y)\n",
+                      &program),
+              3);
+    EXPECT_EQ(Analyze("import ifj26.*\n"
+                      "@main def main(): Unit =\n"
+                      "  val x = 1 + \"a\"\n",
+                      &program),
+              6);
 }
 
 } // namespace
