@@ -26,12 +26,24 @@ struct Value
     }
 };
 
+// How IDIV rounds: toward minus infinity as Spec 7.4.3, p.22 says, or toward
+// zero as the reference interpreter ic26int actually does (#169)
+enum class IdivRounding
+{
+    Floor,
+    TowardZero,
+};
+
 // Runs straight-line code with forward jumps: PUSHS, POPS, IDIV, ADD, MULS,
-// LTS, JUMPIFEQS and LABEL on int@ and bool@ constants and GF variables.
-// Returns the value left on the data stack.
+// SUBS, LTS, JUMPIFEQS and LABEL on int@ and bool@ constants and GF
+// variables. Returns the value left on the data stack.
 class MiniInterpreter
 {
   public:
+    explicit MiniInterpreter(IdivRounding rounding) : rounding_(rounding)
+    {
+    }
+
     Value Run(const Lines& code)
     {
         for (size_t pc = 0; pc < code.size(); pc++)
@@ -49,7 +61,12 @@ class MiniInterpreter
             }
             else if (op == "IDIV")
             {
-                gf_[a] = Int(FloorDiv(Symb(b).num, Symb(c).num));
+                int64_t lhs = Symb(b).num;
+                int64_t rhs = Symb(c).num;
+                // C++ division itself truncates toward zero
+                gf_[a] = Int(rounding_ == IdivRounding::Floor
+                                 ? FloorDiv(lhs, rhs)
+                                 : lhs / rhs);
             }
             else if (op == "ADD")
             {
@@ -60,6 +77,12 @@ class MiniInterpreter
                 Value rhs = Pop();
                 Value lhs = Pop();
                 stack_.push_back(Int(lhs.num * rhs.num));
+            }
+            else if (op == "SUBS")
+            {
+                Value rhs = Pop();
+                Value lhs = Pop();
+                stack_.push_back(Int(lhs.num - rhs.num));
             }
             else if (op == "LTS")
             {
@@ -136,6 +159,7 @@ class MiniInterpreter
         return top;
     }
 
+    IdivRounding rounding_;
     std::vector<Value> stack_;
     std::map<std::string, Value> gf_;
 };
@@ -162,9 +186,10 @@ class IntDivTest : public CodegenTest
         return Lines(out.lines.begin() + start + 1, out.lines.begin() + end);
     }
 
-    static int64_t Run(int64_t lhs, int64_t rhs)
+    static int64_t Run(int64_t lhs, int64_t rhs,
+                       IdivRounding rounding = IdivRounding::Floor)
     {
-        return MiniInterpreter().Run(Divide(lhs, rhs)).num;
+        return MiniInterpreter(rounding).Run(Divide(lhs, rhs)).num;
     }
 };
 
