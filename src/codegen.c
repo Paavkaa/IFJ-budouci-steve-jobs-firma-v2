@@ -89,6 +89,12 @@ runs only evaluates the condition once:
     LABEL %while<n>_end
 The body declares nothing itself: its locals were declared after PUSHFRAME.
 
+An if used as an expression (#174, CONTROL) has the layout of the if
+statement, but each branch leaves its value on the data stack; a block
+branch runs its statements and its last one gives the value. A body ending
+with an if with else gives its value the same way (Spec 2.3 rule 3). The
+locals of block branches are declared after PUSHFRAME like all others.
+
 Built-in functions (#62, #64, #65) are generated inline at the call site,
 there is no function to CALL. The arguments go to a fresh TF exactly as for
 a user function (TF@%p<n>), and the code of the built-in uses that TF as its
@@ -833,6 +839,9 @@ static bool gen_binary(Gen* g, const Node* expr)
     }
 }
 
+static bool gen_if_value(Gen* g, const Node* cond, const Node* then_body,
+                         const Node* else_body);
+
 /* Generates an expression and leaves its value on the data stack. False on
  * failure. */
 static bool gen_expr(Gen* g, const Node* expr)
@@ -864,6 +873,9 @@ static bool gen_expr(Gen* g, const Node* expr)
         }
         emit(g, "INT2FLOATS");
         return true;
+    case N_IF_EXPR:
+        return gen_if_value(g, expr->if_expr.cond, expr->if_expr.then_body,
+                            expr->if_expr.else_body);
     default:
         return unsupported(expr);
     }
@@ -1019,6 +1031,93 @@ static bool gen_block(Gen* g, const Node* block)
     return true;
 }
 
+static bool gen_value_body(Gen* g, const Node* body);
+
+/* Generates the last statement of a body whose value is used and leaves the
+ * value on the data stack. A last if with else gives the value of the branch
+ * taken. A return leaves the function, so it needs no value; neither does
+ * any other statement, which semantic analysis accepts only in a branch that
+ * never completes. False on failure. */
+static bool gen_value_stmt(Gen* g, const Node* stmt)
+{
+    switch (stmt->kind)
+    {
+    case N_EXPR_STMT:
+        return gen_expr(g, stmt->expr_stmt.expr);
+    case N_IF_STMT:
+        if (stmt->if_stmt.else_body != NULL)
+        {
+            return gen_if_value(g, stmt->if_stmt.cond, stmt->if_stmt.then_body,
+                                stmt->if_stmt.else_body);
+        }
+        return gen_stmt(g, stmt);
+    default:
+        return is_statement(stmt) ? gen_stmt(g, stmt) : gen_expr(g, stmt);
+    }
+}
+
+/* Generates a body whose value is used: a one-line body, or a block whose
+ * statements run in a scope of their own and whose last statement gives the
+ * value (Spec 2.3 rule 2). False on failure. */
+static bool gen_value_body(Gen* g, const Node* body)
+{
+    if (body->kind != N_BLOCK)
+    {
+        return gen_value_stmt(g, body);
+    }
+    const Node* stmt = body->block.stmts.head;
+    if (stmt == NULL)
+    {
+        return unsupported(body);
+    }
+    size_t outer = g->binding_count;
+    for (; stmt->next != NULL; stmt = stmt->next)
+    {
+        if (!gen_stmt(g, stmt))
+        {
+            return false;
+        }
+    }
+    bool ok = gen_value_stmt(g, stmt);
+    g->binding_count = outer;
+    return ok;
+}
+
+/* Generates an if whose value is used (CONTROL, Spec 5.3, p.11): an if
+ * expression, or an if with else ending a body that gives a value. The
+ * layout is that of the if statement, only each branch leaves its value on
+ * the data stack, so exactly one value is there after LABEL %if<n>_end. The
+ * branches already have the same type, semantic analysis converted an Int
+ * branch of a Double if. False on failure, or without else, which semantic
+ * analysis rejects. */
+static bool gen_if_value(Gen* g, const Node* cond, const Node* then_body,
+                         const Node* else_body)
+{
+    if (else_body == NULL)
+    {
+        return unsupported(cond);
+    }
+    unsigned n = ++g->label_count;
+    if (!gen_expr(g, cond))
+    {
+        return false;
+    }
+    emit(g, "PUSHS bool@false");
+    emit(g, "JUMPIFEQS %%if%u_else", n);
+    if (!gen_value_body(g, then_body))
+    {
+        return false;
+    }
+    emit(g, "JUMP %%if%u_end", n);
+    emit(g, "LABEL %%if%u_else", n);
+    if (!gen_value_body(g, else_body))
+    {
+        return false;
+    }
+    emit(g, "LABEL %%if%u_end", n);
+    return true;
+}
+
 /* Generates one statement of a function body. False on failure. */
 static bool gen_stmt(Gen* g, const Node* stmt)
 {
@@ -1052,39 +1151,91 @@ static bool gen_stmt(Gen* g, const Node* stmt)
     }
 }
 
-/* Emits a DEFVAR for every variable definition in stmt, nested blocks
- * included. Must number definitions in the same order as gen_stmt visits
- * them, so a statement kind that gains a nested block in gen_stmt needs the
- * same recursion here. */
-static void declare_locals(Gen* g, const Node* stmt)
+static void declare_locals(Gen* g, const Node* node);
+
+/* declare_locals for every argument of every argument list */
+static void declare_in_args(Gen* g, const List* arg_lists)
 {
-    switch (stmt->kind)
+    for (const Node* list = arg_lists->head; list != NULL; list = list->next)
+    {
+        for (const Node* arg = list->arg_list.args.head; arg != NULL;
+             arg = arg->next)
+        {
+            declare_locals(g, arg);
+        }
+    }
+}
+
+/* Emits a DEFVAR for every variable definition in node, a statement or an
+ * expression, nested blocks included - a branch of an if expression can be a
+ * block with definitions of its own (CONTROL). Must number definitions in the
+ * same order as the generator visits them: a definition before its
+ * initializer, operands left to right, condition before branches. A node
+ * kind that gains a nested block in the generator needs the same recursion
+ * here. */
+static void declare_locals(Gen* g, const Node* node)
+{
+    if (node == NULL)
+    {
+        return;
+    }
+    switch (node->kind)
     {
     case N_BLOCK:
-        for (const Node* s = stmt->block.stmts.head; s != NULL; s = s->next)
+        for (const Node* s = node->block.stmts.head; s != NULL; s = s->next)
         {
             declare_locals(g, s);
         }
         break;
     case N_VAR_DEF:
     {
-        Binding b = {stmt->var_def.name, ++g->var_count, false};
+        Binding b = {node->var_def.name, ++g->var_count, false};
         fputs("DEFVAR ", g->out);
         put_var(g, &b);
         fputc('\n', g->out);
+        declare_locals(g, node->var_def.init);
         break;
     }
+    case N_ASSIGN:
+        declare_locals(g, node->assign.value);
+        break;
+    case N_EXPR_STMT:
+        declare_locals(g, node->expr_stmt.expr);
+        break;
+    case N_RETURN_STMT:
+        declare_locals(g, node->return_stmt.value);
+        break;
     case N_IF_STMT:
-        /* Same order as gen_if: then, else */
-        declare_locals(g, stmt->if_stmt.then_body);
-        if (stmt->if_stmt.else_body != NULL)
-        {
-            declare_locals(g, stmt->if_stmt.else_body);
-        }
+        declare_locals(g, node->if_stmt.cond);
+        declare_locals(g, node->if_stmt.then_body);
+        declare_locals(g, node->if_stmt.else_body);
+        break;
+    case N_IF_EXPR:
+        declare_locals(g, node->if_expr.cond);
+        declare_locals(g, node->if_expr.then_body);
+        declare_locals(g, node->if_expr.else_body);
         break;
     case N_WHILE_STMT:
         /* The body's locals are declared once, here, never inside the loop */
-        declare_locals(g, stmt->while_stmt.body);
+        declare_locals(g, node->while_stmt.cond);
+        declare_locals(g, node->while_stmt.body);
+        break;
+    case N_BIN_OP:
+        declare_locals(g, node->bin_op.lhs);
+        declare_locals(g, node->bin_op.rhs);
+        break;
+    case N_UNARY_OP:
+        declare_locals(g, node->unary_op.operand);
+        break;
+    case N_CAST:
+        declare_locals(g, node->cast.operand);
+        break;
+    case N_CALL:
+        declare_in_args(g, &node->call.arg_lists);
+        break;
+    case N_MEMBER:
+        declare_locals(g, node->member.receiver);
+        declare_in_args(g, &node->member.arg_lists);
         break;
     default:
         break;
@@ -1117,6 +1268,11 @@ static bool gen_body(Gen* g, const Node* body)
         else if (stmt->kind == N_EXPR_STMT)
         {
             ok = gen_result(g, stmt->expr_stmt.expr);
+        }
+        else if (stmt->kind == N_IF_STMT && !g->returns_unit)
+        {
+            /* with CONTROL a last if is an expression (Spec 2.3 rule 3) */
+            ok = gen_value_stmt(g, stmt);
         }
         else if (is_statement(stmt))
         {
