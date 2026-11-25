@@ -7,7 +7,8 @@
 // Every token is a terminal of the LL grammar (#7-#12) and a column of the
 // precedence table (#13-#15). Changing this number is a deliberate act that
 // has to be announced, not a side effect of editing the enum.
-static constexpr int kExpectedTokenCount = 54;
+// 54 + the lone underscore (#187).
+static constexpr int kExpectedTokenCount = 55;
 
 // Number of operators between TOKEN_NOT and TOKEN_OR inclusive.
 static constexpr int kOperatorRunLength = 13;

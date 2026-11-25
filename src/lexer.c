@@ -433,7 +433,11 @@ void lexer_scan_identifier(lexer_t* lexer, token_t* token)
 
     if (len == 1 && word[0] == '_')
     {
-        lexer->error = LEXER_LEX_ERROR;
+        /* a lexeme of its own, using it is a syntax error (#187) */
+        token->type = TOKEN_UNDERSCORE;
+        token->attr.str = NULL;
+
+        lexer_commit(lexer);
         return;
     }
 

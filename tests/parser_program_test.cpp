@@ -69,6 +69,18 @@ TEST(ParserProgram, RejectsExtraPrologSegments) {
     ExpectCode("import ifj26.x\n", 2);
 }
 
+// A lone '_' is a lexeme but not an identifier (Spec 1.1, p.2), so every use
+// of it is a syntax error - the three ERR_SYN programs of the trial (#187)
+TEST(ParserProgram, RejectsALoneUnderscore) {
+    ExpectCode("import ifj26._\n", 2);
+    ExpectCode(InFunc("  val _ = 1\n"), 2);
+    ExpectCode(InFunc("  var x = 1\n  _ = 3\n"), 2);
+}
+
+TEST(ParserProgram, AcceptsIdentifiersStartingWithUnderscore) {
+    ExpectCode(InFunc("  val _x = 1\n  val __ = _x\n  val a_b = __\n"), 0);
+}
+
 // Rule 4: <after_prolog> -> TOKEN_EOF, so a prolog alone is a valid program
 TEST(ParserProgram, AcceptsPrologOnly) {
     ExpectCode("import ifj26.*", 0);

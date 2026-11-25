@@ -90,6 +90,17 @@ namespace
                   }));
     }
 
+    // A lone '_' is a token of its own, '_x' and '__' are identifiers (#187)
+    TEST_F(NextTokenTest, LoneUnderscoreIsNotAnIdentifier)
+    {
+        EXPECT_EQ(Lex("val _ = _x + __"),
+                  (std::vector<token_type_t>{
+                      TOKEN_VAL, TOKEN_UNDERSCORE, TOKEN_ASSIGN,
+                      TOKEN_ID, TOKEN_PLUS, TOKEN_ID,
+                      TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
     TEST_F(NextTokenTest, StringAndExponent)
     {
         EXPECT_EQ(Lex("\"ahoj\" 1.5e2"),
