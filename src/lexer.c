@@ -846,16 +846,11 @@ void lexer_note_token(lexer_t* lexer, const token_t* token)
     {
         lexer->paren_depth++;
     }
-    else if (token->type == TOKEN_RPAR)
+    else if (token->type == TOKEN_RPAR && lexer->paren_depth > 0)
     {
-        if (lexer->paren_depth > 0)
-        {
-            lexer->paren_depth--;
-        }
-        else
-        {
-            lexer->error = LEXER_LEX_ERROR;
-        }
+        /* a ')' without its '(' is still a valid lexeme, the depth stays at
+         * zero and the parser reports the syntax error 2 (#195) */
+        lexer->paren_depth--;
     }
 
     lexer->line_has_token = true;

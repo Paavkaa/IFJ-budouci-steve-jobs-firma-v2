@@ -75,6 +75,12 @@ TEST(ParserProgram, AcceptsPrologOnly) {
     ExpectCode("import ifj26.*\n", 0);
 }
 
+// A ')' without its '(' is a syntax error, not a lexical one (#195)
+TEST(ParserProgram, RejectsAStrayClosingParen) {
+    ExpectCode(InFunc("  val x = (1 + 2))\n"), 2);
+    ExpectCode(InFunc("  )\n"), 2);
+}
+
 TEST(ParserProgram, RejectsMissingProlog) {
     ExpectCode("def f(): Int = 1\n", 2);
 }
