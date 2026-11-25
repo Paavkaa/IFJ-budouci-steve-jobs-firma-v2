@@ -536,11 +536,41 @@ TEST_F(Ret, AReturnFromANestedBranchIsFine)
 
 // --- a body ending with if (#48c, rule 3) ---
 
-TEST_F(Ret, AnIntBodyEndingWithIfThatDoesNotReturnEverywhereIsSix)
+// With CONTROL an if with else is an expression, so its branches give the
+// result (Spec 5.3, p.11, #189)
+TEST_F(Ret, AnIntBodyEndingWithAnIfWithIntBranchesIsFine)
 {
     Node* program = ProgramWithMain({Func(
         "f", TY_INT, Block({If(True(), Block({Int(1)}), Block({Int(2)}))}))});
+    EXPECT_EQ(Analyze(program), 0);
+}
+
+TEST_F(Ret, BranchesOfDifferentTypesAtTheEndOfABodyAreSix)
+{
+    Node* program = ProgramWithMain({Func(
+        "f", TY_INT, Block({If(True(), Block({Int(1)}), Block({Str("a")}))}))});
     EXPECT_EQ(Analyze(program), 6);
+}
+
+TEST_F(Ret, BranchesOfAnotherTypeThanTheReturnTypeAreSix)
+{
+    Node* program = ProgramWithMain(
+        {Func("f", TY_INT,
+              Block({If(True(), Block({Str("a")}), Block({Str("b")}))}))});
+    EXPECT_EQ(Analyze(program), 6);
+}
+
+// An Int branch of a Double function gets the conversion
+TEST_F(Ret, AnIntBranchAtTheEndOfADoubleBodyIsConverted)
+{
+    Node* then_body = Block({Int(1)});
+    Node* program = ProgramWithMain({Func(
+        "f", TY_DOUBLE, Block({If(True(), then_body, Block({Dbl(2.5)}))}))});
+    ASSERT_EQ(Analyze(program), 0);
+    const Node* last = then_body->block.stmts.tail;
+    ASSERT_EQ(last->kind, N_EXPR_STMT);
+    ASSERT_EQ(last->expr_stmt.expr->kind, N_CAST);
+    EXPECT_EQ(last->expr_stmt.expr->cast.to, TY_DOUBLE);
 }
 
 TEST_F(Ret, AnIntBodyEndingWithIfThatReturnsEverywhereIsFine)
@@ -562,9 +592,19 @@ TEST_F(Ret, ANestedIfThatReturnsEverywhereIsFine)
     EXPECT_EQ(Analyze(program), 0);
 }
 
-TEST_F(Ret, ANestedIfThatDoesNotReturnEverywhereIsSix)
+// A branch ending with a return gives no value, the other one does
+TEST_F(Ret, ANestedIfWithAValueWhereItDoesNotReturnIsFine)
 {
     Node* inner = If(True(), Block({Return(Int(1))}), Block({Int(2)}));
+    Node* program = ProgramWithMain(
+        {Func("f", TY_INT,
+              Block({If(True(), Block({inner}), Block({Return(Int(3))}))}))});
+    EXPECT_EQ(Analyze(program), 0);
+}
+
+TEST_F(Ret, ANestedIfWithAValueOfAnotherTypeIsSix)
+{
+    Node* inner = If(True(), Block({Return(Int(1))}), Block({Str("x")}));
     Node* program = ProgramWithMain(
         {Func("f", TY_INT,
               Block({If(True(), Block({inner}), Block({Return(Int(3))}))}))});
@@ -594,11 +634,30 @@ TEST_F(Ret, AnUnannotatedBodyEndingWithUnitBranchesInfersUnit)
     EXPECT_EQ(call->type, TY_UNIT);
 }
 
-TEST_F(Ret, AnUnannotatedBodyEndingWithIntBranchesIsSix)
+TEST_F(Ret, AnUnannotatedBodyEndingWithIntBranchesInfersInt)
 {
+    Node* call = Call("f");
     Node* f =
         FuncInfer("f", Block({If(True(), Block({Int(1)}), Block({Int(2)}))}));
-    EXPECT_EQ(Analyze(ProgramWithMain({f})), 6);
+    ASSERT_EQ(Analyze(ProgramWithMain(
+                  {f, Func("g", TY_INT, Block({ExprStmt(call)}))})),
+              0);
+    EXPECT_EQ(call->type, TY_INT);
+}
+
+// Int and Double branches meet in Double, the Int one gets the conversion
+TEST_F(Ret, AnUnannotatedBodyEndingWithIntAndDoubleBranchesInfersDouble)
+{
+    Node* call = Call("f");
+    Node* then_body = Block({Int(1)});
+    Node* f = FuncInfer("f", Block({If(True(), then_body, Block({Dbl(0.5)}))}));
+    ASSERT_EQ(Analyze(ProgramWithMain(
+                  {f, Func("g", TY_DOUBLE, Block({ExprStmt(call)}))})),
+              0);
+    EXPECT_EQ(call->type, TY_DOUBLE);
+    const Node* last = then_body->block.stmts.tail;
+    ASSERT_EQ(last->kind, N_EXPR_STMT);
+    EXPECT_EQ(last->expr_stmt.expr->kind, N_CAST);
 }
 
 // A missing else counts as a branch with () (Spec 2.3, p.6, rule 3)
