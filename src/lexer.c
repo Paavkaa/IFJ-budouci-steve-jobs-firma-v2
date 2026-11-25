@@ -256,7 +256,10 @@ token_t lexer_next_token(void)
     if (l.line_start && l.paren_depth == 0)
     {
         int indent = l.line_indent;
-        if (indent > l.indent_stack[l.indent_depth - 1] && l.indent_depth < 64)
+        const size_t max_depth =
+            sizeof l.indent_stack / sizeof l.indent_stack[0];
+        if (indent > l.indent_stack[l.indent_depth - 1] &&
+            l.indent_depth < max_depth)
         {
             l.indent_stack[l.indent_depth++] = indent;
             token.type = TOKEN_INDENT;
