@@ -253,6 +253,40 @@ namespace
         EXPECT_EQ(Count("a\n\r b", TOKEN_INDENT), 0);
     }
 
+    // The Spec does not limit the nesting, so 100 levels open and close like
+    // two do (#196)
+    TEST_F(IndentTest, DeepNestingOpensAndClosesEveryLevel)
+    {
+        std::string input;
+        for (int level = 0; level < 100; level++)
+        {
+            input += std::string(2 * level, ' ') + "if a then\n";
+        }
+        input += std::string(200, ' ') + "b\nc\n";
+
+        // Lex stops after 64 tokens, this input has over 500
+        stream = StreamOf(input);
+        lexer_init(stream);
+        int indents = 0;
+        int dedents = 0;
+        for (int i = 0; i < 2000; i++)
+        {
+            token_t token = lexer_next_token();
+            indents += token.type == TOKEN_INDENT;
+            dedents += token.type == TOKEN_DEDENT;
+            if (token.type == TOKEN_ID)
+            {
+                free(token.attr.str);
+            }
+            if (token.type == TOKEN_EOF)
+            {
+                break;
+            }
+        }
+        EXPECT_EQ(indents, 100);
+        EXPECT_EQ(dedents, 100);
+    }
+
     TEST_F(IndentTest, NonAsciiCommentDoesNotWidenTheIndent)
     {
         EXPECT_EQ(Count("a\n  b\n  /* \xc5\xbelu\xc5\xa5ou\xc4\x8dk\xc3\xbd */ c\nd",
