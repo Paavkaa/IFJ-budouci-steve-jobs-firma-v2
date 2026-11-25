@@ -185,16 +185,17 @@ TEST_F(ScanIdentifierTest, AcceptsUnderscoreFollowedByIdentifierCharacters) {
     }
 }
 
-// Spec §1.1, p.2: "Samotné podtržítko není identifikátor."
-TEST_F(ScanIdentifierTest, RejectsABareUnderscore) {
+// Spec §1.1, p.2: "Samotné podtržítko není identifikátor." It is still a
+// valid lexeme, so using it is up to the parser (error 2, #187).
+TEST_F(ScanIdentifierTest, ABareUnderscoreIsATokenOfItsOwn) {
     for (const char *input : {"_", "_ x", "_)", "_\n"}) {
         Open(input);
         token_t token{};
 
         lexer_scan_identifier(&lex, &token);
-        EXPECT_EQ(lex.error, LEXER_LEX_ERROR) << input;
-        // The position is left on the offending lexeme so the driver can report it.
-        EXPECT_EQ(lex.pos, 1u) << input;
+        EXPECT_EQ(lex.error, LEXER_NO_ERROR) << input;
+        EXPECT_EQ(token.type, TOKEN_UNDERSCORE) << input;
+        EXPECT_EQ(token.attr.str, nullptr) << input;
         EXPECT_EQ(token.line, 1) << input;
         EXPECT_EQ(token.col, 1) << input;
     }

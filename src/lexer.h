@@ -91,6 +91,10 @@ typedef enum
     TOKEN_SEMICOLON, /* statement separator */
     TOKEN_DOT, /* punctuation only; "1.5" is one literal */
     TOKEN_LEFT_ARROW, /* CONTROL only */
+    /* a lone '_' (Spec 1.1, p.2): not an identifier but reserved for the
+     * extensions, so no payload and no rule of the parser takes it (#187);
+     * "_x" and "__" stay TOKEN_ID */
+    TOKEN_UNDERSCORE,
 
     /* annotation */
     /* one token; beware: nothing between '@' and "main",
