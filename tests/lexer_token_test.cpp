@@ -108,6 +108,75 @@ namespace
                   }));
     }
 
+    // --- Boolean literals (BOOLTHEN, Spec 5.2, p.10, #145) -------------------
+
+    TEST_F(NextTokenTest, BooleanLiteralInAnInitializer)
+    {
+        EXPECT_EQ(Lex("val t: Boolean = true"),
+                  (std::vector<token_type_t>{
+                      TOKEN_VAL, TOKEN_ID, TOKEN_COLON, TOKEN_BOOLEAN,
+                      TOKEN_ASSIGN, TOKEN_TRUE_LIT, TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
+    TEST_F(NextTokenTest, BooleanLiteralInACondition)
+    {
+        EXPECT_EQ(Lex("if x == false then"),
+                  (std::vector<token_type_t>{
+                      TOKEN_IF, TOKEN_ID, TOKEN_EQ, TOKEN_FALSE_LIT,
+                      TOKEN_THEN, TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
+    TEST_F(NextTokenTest, BooleanLiteralsAsArguments)
+    {
+        EXPECT_EQ(Lex("f(true, false)"),
+                  (std::vector<token_type_t>{
+                      TOKEN_ID, TOKEN_LPAR, TOKEN_TRUE_LIT, TOKEN_COMMA,
+                      TOKEN_FALSE_LIT, TOKEN_RPAR, TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
+    // '!' and '&&' right next to the literal must still split off
+    TEST_F(NextTokenTest, BooleanLiteralsWithBooleanOperators)
+    {
+        EXPECT_EQ(Lex("!true&&false || x"),
+                  (std::vector<token_type_t>{
+                      TOKEN_NOT, TOKEN_TRUE_LIT, TOKEN_AND, TOKEN_FALSE_LIT,
+                      TOKEN_OR, TOKEN_ID, TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
+    TEST_F(NextTokenTest, BooleanLiteralLookalikesAreIdentifiers)
+    {
+        EXPECT_EQ(Lex("trueValue false_ True False"),
+                  (std::vector<token_type_t>{
+                      TOKEN_ID, TOKEN_ID, TOKEN_ID, TOKEN_ID,
+                      TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
+    // A literal carries no payload, so the parser must not free one; the
+    // identifier next to it keeps its own copy of the name.
+    TEST_F(NextTokenTest, BooleanLiteralHasNoPayload)
+    {
+        stream = StreamOf("true trueValue");
+        lexer_init(stream);
+
+        token_t literal = lexer_next_token();
+        EXPECT_EQ(literal.type, TOKEN_TRUE_LIT);
+        EXPECT_EQ(literal.attr.str, nullptr);
+        EXPECT_EQ(literal.line, 1);
+        EXPECT_EQ(literal.col, 1);
+
+        token_t id = lexer_next_token();
+        ASSERT_EQ(id.type, TOKEN_ID);
+        ASSERT_NE(id.attr.str, nullptr);
+        EXPECT_STREQ(id.attr.str, "trueValue");
+        EXPECT_EQ(id.col, 6);
+        free(id.attr.str);
+    }
+
     // --- comments vs. division ----------------------------------------------
 
     TEST_F(NextTokenTest, SlashIsDivision)

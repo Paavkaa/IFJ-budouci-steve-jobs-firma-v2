@@ -70,6 +70,24 @@ TEST(KeywordLookup, IsCaseSensitiveAndNotPrefixBased) {
     }
 }
 
+// BOOLTHEN literals (Spec 5.2, p.10) come from the same lookup, outside the
+// keyword run of the enum (#145).
+TEST(KeywordLookup, BooleanLiteralsMapToLiteralTokens) {
+    token_type_t got{};
+    ASSERT_TRUE(Lookup("true", &got));
+    EXPECT_EQ(got, TOKEN_TRUE_LIT);
+
+    ASSERT_TRUE(Lookup("false", &got));
+    EXPECT_EQ(got, TOKEN_FALSE_LIT);
+}
+
+TEST(KeywordLookup, BooleanLiteralsAreCaseSensitiveAndNotPrefixBased) {
+    for (const char *word : {"True", "False", "TRUE", "trueValue", "false_", "tru", "falsey"}) {
+        token_type_t got{};
+        EXPECT_FALSE(Lookup(word, &got)) << word;
+    }
+}
+
 // The real caller passes a pointer into lexer->buf, which is not
 // NUL-terminated - the length argument is the only thing that bounds it.
 TEST(KeywordLookup, UsesTheGivenLengthAndNotNulTermination) {

@@ -28,7 +28,8 @@ typedef enum
     /* "..." and """...""" alike; attr.str, lexer allocates / parser frees */
     TOKEN_STRING_LIT,
 
-    /* BOOLTHEN only; add to the keyword lookup with the extension */
+    /* BOOLTHEN (Spec 5.2, p.10); exact lowercase "true"/"false" from the
+     * keyword lookup, no payload - "True", "trueValue" stay TOKEN_ID (#145) */
     TOKEN_TRUE_LIT,
     TOKEN_FALSE_LIT,
 
@@ -154,6 +155,9 @@ static const struct
     {"List", TOKEN_LIST},
     {"match", TOKEN_MATCH},
     {"type", TOKEN_TYPE},
+    /* not keywords but literals (BOOLTHEN), spelled like words all the same */
+    {"true", TOKEN_TRUE_LIT},
+    {"false", TOKEN_FALSE_LIT},
 };
 
 static const struct
