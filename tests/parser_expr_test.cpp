@@ -77,9 +77,10 @@ TEST(PrecedenceCore, RejectsUnclosedParen) {
     EXPECT_EQ(StatusOf("(a + b\n"), 2);
 }
 
-// Zaviraci zavorka bez oteviraci je pro lexer chybna struktura lexemu
+// Zaviraci zavorka bez oteviraci je platny lexem, chybna je az syntaxe
+// (Spec 6, s. 17, #195)
 TEST(PrecedenceCore, RejectsStrayClosingParen) {
-    EXPECT_EQ(StatusOf(")\n"), 1);
+    EXPECT_EQ(StatusOf(")\n"), 2);
 }
 
 // [i, i] je prazdna: dva operandy vedle sebe nejsou vyraz
