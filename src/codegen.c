@@ -897,6 +897,74 @@ static void gen_concat(Gen* g)
     emit(g, "PUSHS GF@%%tmp");
 }
 
+/* Converts the value on top of the data stack to the text toStr gives
+ * (Spec 4, p.9): FLOAT2STRS for Double (%.2f for a nonzero fraction), a
+ * jump for Boolean, "()" for the nil of Unit. False for a type without a
+ * text. */
+static bool gen_to_text(Gen* g, Type type)
+{
+    switch (type)
+    {
+    case TY_INT:
+        emit(g, "INT2STRS");
+        return true;
+    case TY_DOUBLE:
+        emit(g, "FLOAT2STRS");
+        return true;
+    case TY_STRING:
+        return true;
+    case TY_UNIT:
+        emit(g, "POPS GF@%%tmp");
+        emit(g, "PUSHS string@()");
+        return true;
+    case TY_BOOL:
+    {
+        unsigned n = ++g->label_count;
+        emit(g, "PUSHS bool@true");
+        emit(g, "JUMPIFEQS %%text%u_true", n);
+        emit(g, "PUSHS string@false");
+        emit(g, "JUMP %%text%u_end", n);
+        emit(g, "LABEL %%text%u_true", n);
+        emit(g, "PUSHS string@true");
+        emit(g, "LABEL %%text%u_end", n);
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+/* Generates s"..." (INTERPOLATEDS, Spec 5.6, p.13): the parts are evaluated
+ * left to right, each one converted the way toStr does it and appended to
+ * the text so far, which waits on the data stack - a part that calls a
+ * function cannot overwrite it there. No part at all is the empty string.
+ * False on failure. */
+static bool gen_interp(Gen* g, const Node* expr)
+{
+    const Node* part = expr->interp.parts.head;
+    if (part == NULL)
+    {
+        emit(g, "PUSHS string@");
+        return true;
+    }
+    for (bool first = true; part != NULL; part = part->next, first = false)
+    {
+        if (!gen_expr(g, part))
+        {
+            return false;
+        }
+        if (!gen_to_text(g, part->type))
+        {
+            return unsupported(part);
+        }
+        if (!first)
+        {
+            gen_concat(g);
+        }
+    }
+    return true;
+}
+
 /* Generates a unary operator. Minus is multiplication by -1: IFJcode26 has no
  * negation, and unlike 0 - x it keeps the sign of -(0.0). ! of a Boolean is
  * NOTS (BOOLTHEN, Spec 5.2, p.10). False for another operator or a type the
@@ -1057,6 +1125,8 @@ static bool gen_expr(Gen* g, const Node* expr)
         }
         emit(g, "INT2FLOATS");
         return true;
+    case N_INTERP:
+        return gen_interp(g, expr);
     case N_IF_EXPR:
         return gen_if_value(g, expr->if_expr.cond, expr->if_expr.then_body,
                             expr->if_expr.else_body);

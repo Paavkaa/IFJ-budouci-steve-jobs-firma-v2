@@ -64,6 +64,56 @@ namespace
             }
             return types;
         }
+
+        // A token with its payload copied out, so the payload can be freed
+        // right away and checked afterwards
+        struct Tok
+        {
+            token_type_t type;
+            std::string str; // TOKEN_ID and TOKEN_STRING_LIT only
+            int line;
+            int col;
+        };
+
+        // Like Lex, but keeps payloads and positions
+        std::vector<Tok> LexFull(const std::string& input)
+        {
+            stream = StreamOf(input);
+            lexer_init(stream);
+
+            std::vector<Tok> tokens;
+            for (int i = 0; i < 64; i++)
+            {
+                token_t token = lexer_next_token();
+                Tok tok{token.type, "", token.line, token.col};
+                if (token.type == TOKEN_ID || token.type == TOKEN_STRING_LIT)
+                {
+                    EXPECT_NE(token.attr.str, nullptr);
+                    if (token.attr.str != nullptr)
+                    {
+                        tok.str = token.attr.str;
+                    }
+                    free(token.attr.str);
+                }
+                tokens.push_back(tok);
+                if (token.type == TOKEN_EOF)
+                {
+                    break;
+                }
+            }
+            return tokens;
+        }
+
+        // The kinds of LexFull's tokens
+        static std::vector<token_type_t> Types(const std::vector<Tok>& tokens)
+        {
+            std::vector<token_type_t> types;
+            for (const Tok& tok : tokens)
+            {
+                types.push_back(tok.type);
+            }
+            return types;
+        }
     };
 
     // --- end of input --------------------------------------------------------
@@ -129,6 +179,151 @@ namespace
                       TOKEN_DOUBLE_LIT,
                       TOKEN_DOT, TOKEN_NEWLINE, TOKEN_EOF
                   }));
+    }
+
+    // --- interpolated strings (INTERPOLATEDS, Spec 5.6, p.13, #146) ---------
+
+    // The example of the specification: text, $id, ${expression} and $$
+    TEST_F(NextTokenTest, InterpolationSplitsTextVariablesAndExpressions)
+    {
+        std::vector<Tok> tokens = LexFull("s\"$name${n + 1} costs $$0\"");
+        ASSERT_EQ(Types(tokens),
+                  (std::vector<token_type_t>{
+                      TOKEN_INTERP_BEGIN, TOKEN_ID, TOKEN_INTERP_EXPR_BEGIN,
+                      TOKEN_ID, TOKEN_PLUS, TOKEN_INT_LIT,
+                      TOKEN_INTERP_EXPR_END, TOKEN_STRING_LIT,
+                      TOKEN_INTERP_END, TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+        EXPECT_EQ(tokens[1].str, "name");
+        EXPECT_EQ(tokens[3].str, "n");
+        EXPECT_EQ(tokens[7].str, " costs $0");
+    }
+
+    TEST_F(NextTokenTest, InterpolationTextIsDecodedLikeAString)
+    {
+        std::vector<Tok> tokens = LexFull("s\"q=\\\"x\\\"\\n\"");
+        ASSERT_EQ(Types(tokens),
+                  (std::vector<token_type_t>{
+                      TOKEN_INTERP_BEGIN, TOKEN_STRING_LIT, TOKEN_INTERP_END,
+                      TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+        EXPECT_EQ(tokens[1].str, "q=\"x\"\n");
+    }
+
+    // No empty text token, not even for s"" or between two values
+    TEST_F(NextTokenTest, InterpolationHasNoEmptyText)
+    {
+        EXPECT_EQ(Lex("s\"\""),
+                  (std::vector<token_type_t>{
+                      TOKEN_INTERP_BEGIN, TOKEN_INTERP_END, TOKEN_NEWLINE,
+                      TOKEN_EOF
+                  }));
+        EXPECT_EQ(Lex("s\"$n$n\""),
+                  (std::vector<token_type_t>{
+                      TOKEN_INTERP_BEGIN, TOKEN_ID, TOKEN_ID, TOKEN_INTERP_END,
+                      TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
+    TEST_F(NextTokenTest, InterpolationKeepsSourcePositions)
+    {
+        //                               1234567890123456
+        std::vector<Tok> tokens = LexFull("x = s\"a$b ${ c }\"");
+        ASSERT_EQ(tokens.size(), 12u);
+        EXPECT_EQ(tokens[2].col, 5);  // s"
+        EXPECT_EQ(tokens[3].col, 7);  // a
+        EXPECT_EQ(tokens[4].col, 9);  // b, not the '$'
+        EXPECT_EQ(tokens[5].col, 10); // " "
+        EXPECT_EQ(tokens[6].col, 11); // ${
+        EXPECT_EQ(tokens[7].col, 14); // c
+        EXPECT_EQ(tokens[8].col, 16); // }
+        EXPECT_EQ(tokens[9].col, 17); // "
+    }
+
+    // A quote inside ${...} starts a string of its own, it does not end the
+    // interpolated one
+    TEST_F(NextTokenTest, InterpolationExpressionMayContainAString)
+    {
+        std::vector<Tok> tokens = LexFull("s\"len=${f(\"abc\")}!\"");
+        ASSERT_EQ(Types(tokens),
+                  (std::vector<token_type_t>{
+                      TOKEN_INTERP_BEGIN, TOKEN_STRING_LIT,
+                      TOKEN_INTERP_EXPR_BEGIN, TOKEN_ID, TOKEN_LPAR,
+                      TOKEN_STRING_LIT, TOKEN_RPAR, TOKEN_INTERP_EXPR_END,
+                      TOKEN_STRING_LIT, TOKEN_INTERP_END, TOKEN_NEWLINE,
+                      TOKEN_EOF
+                  }));
+        EXPECT_EQ(tokens[5].str, "abc");
+        EXPECT_EQ(tokens[8].str, "!");
+    }
+
+    TEST_F(NextTokenTest, InterpolationsNest)
+    {
+        EXPECT_EQ(Lex("s\"a${s\"b$x\"}c\""),
+                  (std::vector<token_type_t>{
+                      TOKEN_INTERP_BEGIN, TOKEN_STRING_LIT,
+                      TOKEN_INTERP_EXPR_BEGIN, TOKEN_INTERP_BEGIN,
+                      TOKEN_STRING_LIT, TOKEN_ID, TOKEN_INTERP_END,
+                      TOKEN_INTERP_EXPR_END, TOKEN_STRING_LIT,
+                      TOKEN_INTERP_END, TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
+    // Raw contents: quotes and backslashes as written, LF included
+    TEST_F(NextTokenTest, MultilineInterpolationIsRaw)
+    {
+        std::vector<Tok> tokens =
+            LexFull("s\"\"\"He said \"hi\" \\n $n.\nSecond ${m}.\"\"\"\nx");
+        ASSERT_EQ(Types(tokens),
+                  (std::vector<token_type_t>{
+                      TOKEN_INTERP_BEGIN, TOKEN_STRING_LIT, TOKEN_ID,
+                      TOKEN_STRING_LIT, TOKEN_INTERP_EXPR_BEGIN, TOKEN_ID,
+                      TOKEN_INTERP_EXPR_END, TOKEN_STRING_LIT,
+                      TOKEN_INTERP_END, TOKEN_NEWLINE, TOKEN_ID,
+                      TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+        EXPECT_EQ(tokens[1].str, "He said \"hi\" \\n ");
+        EXPECT_EQ(tokens[3].str, ".\nSecond ");
+        EXPECT_EQ(tokens[5].line, 2); // m
+        EXPECT_EQ(tokens[10].line, 3); // x after the string
+    }
+
+    // Only s directly followed by a quote is an interpolator
+    TEST_F(NextTokenTest, PlainIdentifierSIsNotAnInterpolator)
+    {
+        EXPECT_EQ(Lex("s + \"a\" s \"b\""),
+                  (std::vector<token_type_t>{
+                      TOKEN_ID, TOKEN_PLUS, TOKEN_STRING_LIT, TOKEN_ID,
+                      TOKEN_STRING_LIT, TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
+    TEST_F(NextTokenTest, MalformedInterpolationIsExitCode1)
+    {
+        const char* const inputs[] = {
+            "s\"abc",           // unterminated
+            "s\"a\nb\"",        // LF in s"..."
+            "s\"\"\"abc\"\"",   // unterminated s"""
+            "s\"${x\"",         // unterminated ${...}
+            "s\"\\q\"",         // bad escape
+            "s\"$\"",           // a lone '$'
+            "s\"$ x\"",         // '$' not followed by a name
+            "s\"$1\"",
+            "s\"$_\"",          // bare '_'
+            "s\"$if\"",         // a keyword is no variable
+            "s\"${}\"",         // empty expression
+            "s\"${(x}\"",       // '(' left open
+            "s\"${x)}\"",       // ')' closing the ${
+            "x }",              // '}' outside an interpolation
+        };
+        for (const char* input : inputs)
+        {
+            Lex(input);
+            EXPECT_EQ(lexer_status().code, 1) << input;
+            lexer_cleanup();
+            fclose(stream);
+            stream = nullptr;
+        }
     }
 
     // --- Boolean literals (BOOLTHEN, Spec 5.2, p.10, #145) -------------------

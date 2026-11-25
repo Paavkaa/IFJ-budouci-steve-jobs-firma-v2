@@ -468,10 +468,66 @@ static Node* parse_arg_list_group(Parser* p)
     return group;
 }
 
+static Node* parse_atom(Parser* p);
+
 /*
-Parses one atom: a literal, an identifier (with its argument groups) or a
-structural if-expression. Parentheses are not atoms here - the precedence
-analysis shifts them as terminals of the table.
+Parses an interpolated string (#146). The lexer hands over its text as
+TOKEN_STRING_LIT, $id as TOKEN_ID and ${...} as an ordinary expression between
+TOKEN_INTERP_EXPR_BEGIN and TOKEN_INTERP_EXPR_END (lexer.h), so text and $id
+are atoms and ${...} is a whole expression of its own. Nothing is evaluated
+or converted here, the parts only go into N_INTERP in source order.
+*/
+static Node* parse_interp(Parser* p)
+{
+    token_t begin = parser_consume(p);
+    Pos pos = {begin.line, begin.col};
+    Node* node = parser_make_node(p, N_INTERP, pos);
+    if (node == NULL)
+        return NULL;
+
+    ExprContext expr_ctx = {false, false, false};
+    for (;;)
+    {
+        token_t tok = parser_peek(p, 0);
+        if (p->code != 0)
+            return NULL;
+
+        Node* part;
+        switch (tok.type)
+        {
+        case TOKEN_INTERP_END:
+            parser_consume(p);
+            return node;
+
+        case TOKEN_STRING_LIT:
+        case TOKEN_ID:
+            /* the lexer never puts '(' right after $id, so an identifier is
+               never taken for a call here */
+            part = parse_atom(p);
+            break;
+
+        case TOKEN_INTERP_EXPR_BEGIN:
+            parser_consume(p);
+            part = parser_parse_expr(p, expr_ctx);
+            if (part != NULL && !parser_expect(p, TOKEN_INTERP_EXPR_END, NULL))
+                return NULL;
+            break;
+
+        default:
+            parser_set_error(p, 2);
+            return NULL;
+        }
+
+        if (part == NULL)
+            return NULL;
+        list_append(&node->interp.parts, part);
+    }
+}
+
+/*
+Parses one atom: a literal, an identifier (with its argument groups), an
+interpolated string or a structural if-expression. Parentheses are not atoms
+here - the precedence analysis shifts them as terminals of the table.
 */
 static Node* parse_atom(Parser* p)
 {
@@ -546,6 +602,9 @@ static Node* parse_atom(Parser* p)
 
     case TOKEN_IF:
         return parser_parse_if_expr(p);
+
+    case TOKEN_INTERP_BEGIN:
+        return parse_interp(p);
 
     default:
         parser_set_error(p, 2);
@@ -638,6 +697,7 @@ static bool classify(Parser* p, ExprContext ctx, bool after_operand,
     case TOKEN_ELSE:
     case TOKEN_COMMA:
     case TOKEN_ASSIGN:
+    case TOKEN_INTERP_EXPR_END: /* the '}' of ${...}, parse_interp's */
         *at_end = true;
         return true;
 
@@ -680,6 +740,7 @@ static bool classify(Parser* p, ExprContext ctx, bool after_operand,
     case TOKEN_STRING_LIT:
     case TOKEN_TRUE_LIT:
     case TOKEN_FALSE_LIT:
+    case TOKEN_INTERP_BEGIN: /* the whole s"..." is one operand */
         *out = SYM_ID;
         return true;
 
@@ -905,6 +966,7 @@ bool parser_can_start_expr(token_type_t t)
     case TOKEN_MINUS:
     case TOKEN_NOT:
     case TOKEN_IF:
+    case TOKEN_INTERP_BEGIN:
         return true;
     default:
         return false;

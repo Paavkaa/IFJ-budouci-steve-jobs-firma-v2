@@ -928,6 +928,8 @@ static bool walk_callees(Sem* s, const Node* node, CalleeVisit visit, void* ctx)
         return walk_callees(s, node->unary_op.operand, visit, ctx);
     case N_CAST:
         return walk_callees(s, node->cast.operand, visit, ctx);
+    case N_INTERP:
+        return walk_each(s, &node->interp.parts, visit, ctx);
     default:
         /* literals and the nodes that cannot occur in a body */
         return true;

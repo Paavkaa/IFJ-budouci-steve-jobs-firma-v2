@@ -541,6 +541,38 @@ static Node* check_if_expr(Sem* s, Node* e)
     return e;
 }
 
+/*
+An interpolated string (INTERPOLATEDS, Spec 5.6, p.13): every part is an
+expression checked as anywhere else, so an undefined name is 3 and a bad
+operation 6; its value is then converted the way toStr does it, which takes
+any value. The result is a String.
+*/
+static Node* check_interp(Sem* s, Node* e)
+{
+    Node* prev = NULL;
+    Node* part = e->interp.parts.head;
+    while (part != NULL)
+    {
+        Node* next = part->next; /* a replaced part loses its next */
+        Node* value = sem_check_expr(s, part);
+        if (value == NULL)
+            return NULL;
+        if (!sem_is_value_type(value->type))
+        {
+            sem_fail(s, SEM_ERR_TYPE, value->pos,
+                     "a value of type %s cannot be interpolated",
+                     sem_type_name(value->type));
+            return NULL;
+        }
+        if (value != part)
+            list_replace(&e->interp.parts, prev, part, value);
+        prev = value;
+        part = next;
+    }
+    e->type = TY_STRING;
+    return e;
+}
+
 /* --- the interface of the module --- */
 
 bool sem_is_expr_kind(NodeKind kind)
@@ -558,6 +590,7 @@ bool sem_is_expr_kind(NodeKind kind)
     case N_MEMBER:
     case N_IF_EXPR:
     case N_CAST:
+    case N_INTERP:
         return true;
     default:
         return false;
@@ -646,6 +679,8 @@ Node* sem_check_expr(Sem* s, Node* e)
     case N_CAST:
         /* the analysis inserted it itself, it is not checked twice */
         return e;
+    case N_INTERP:
+        return check_interp(s, e);
     default:
         sem_fail(s, SEM_ERR_INTERNAL, e->pos, "node %d is not an expression",
                  (int)e->kind);

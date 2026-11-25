@@ -366,4 +366,28 @@ TEST(ParserProgram, RejectsMalformedExtensions) {
     ExpectCode("import ifj26.*\nextension v: Int\n  def a: Int = v\n", 2);
 }
 
+// interpolated strings (INTERPOLATEDS, Spec 5.6, p.13, #146)
+TEST(ParserProgram, AcceptsInterpolatedStringsWhereverAnExpressionGoes) {
+    ExpectCode(InFunc("  val s = s\"$a${b + 1} costs $$0\"\n"), 0);
+    ExpectCode(InFunc("  print(s\"x=$x\")\n"), 0);
+    ExpectCode(InFunc("  if s\"$a\" == \"\" then\n    1\n  else\n    2\n"), 0);
+    ExpectCode(InFunc("  val s = s\"a\" + s\"\"\"b\n$c\"\"\"\n"), 0);
+    ExpectCode(InFunc("  val s = s\"${f(\"abc\", s\"$x\")}\"\n"), 0);
+}
+
+// The lexer accepts the boundary, the expression inside it is the parser's
+TEST(ParserProgram, RejectsAMalformedExpressionInsideAnInterpolation) {
+    ExpectCode(InFunc("  val s = s\"${a +}\"\n"), 2);
+    ExpectCode(InFunc("  val s = s\"${a b}\"\n"), 2);
+    ExpectCode(InFunc("  val s = s\"${a, b}\"\n"), 2);
+    ExpectCode(InFunc("  val s = s\"${val}\"\n"), 2);
+}
+
+// Malformed boundaries are lexical errors and stay so through the parser
+TEST(ParserProgram, MalformedInterpolationIsLexicalError) {
+    ExpectCode(InFunc("  val s = s\"$\"\n"), 1);
+    ExpectCode(InFunc("  val s = s\"${}\"\n"), 1);
+    ExpectCode(InFunc("  val s = s\"${a\n"), 1);
+}
+
 }  // namespace

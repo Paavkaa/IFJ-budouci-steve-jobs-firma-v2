@@ -102,6 +102,16 @@ typedef enum
      * no identifier char after it ("@mains" -> error 1) */
     TOKEN_AT_MAIN,
 
+    /* interpolated strings (INTERPOLATEDS, Spec 5.6, p.13, #146), no payload:
+     *   INTERP_BEGIN (TEXT | $id | EXPR_BEGIN expr EXPR_END)* INTERP_END
+     * TEXT is TOKEN_STRING_LIT, already decoded ("$$" -> '$'), never empty;
+     * $id is TOKEN_ID at the position of the name; expr is ordinary tokens.
+     * beware: nested strings and interpolations may occur inside expr */
+    TOKEN_INTERP_BEGIN,      /* s" or s""" */
+    TOKEN_INTERP_EXPR_BEGIN, /* ${ */
+    TOKEN_INTERP_EXPR_END,   /* } */
+    TOKEN_INTERP_END,        /* " or """ */
+
     /* structural tokens */
     /* beware: produced even without a trailing LF, after closing DEDENTs */
     TOKEN_EOF,
