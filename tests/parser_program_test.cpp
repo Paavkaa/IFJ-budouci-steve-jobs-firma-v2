@@ -138,9 +138,16 @@ TEST(ParserProgram, AcceptsEveryTypeKeyword) {
                0);
 }
 
-TEST(ParserProgram, RejectsAnUnknownTypeName) {
-    ExpectCode("import ifj26.*\ndef f(a: Foo) = a\n", 2);
-    ExpectCode("import ifj26.*\ndef f(): Foo = 1\n", 2);
+// A name in place of a type is an undefined type, a semantic error 3 that
+// the parser reports only once the whole program is syntactically fine (#197)
+TEST(ParserProgram, ReportsAnUnknownTypeNameAsThree) {
+    ExpectCode("import ifj26.*\ndef f(a: Foo) = a\n", 3);
+    ExpectCode("import ifj26.*\ndef f(): Foo = 1\n", 3);
+    ExpectCode(InFunc("  val x: Integer = 1\n"), 3);
+}
+
+TEST(ParserProgram, PrefersASyntaxErrorToAnUnknownTypeName) {
+    ExpectCode("import ifj26.*\ndef f(a: Foo): Int = 1\nval\n", 2);
 }
 
 // rules 33-35: <body>, <body_rest>

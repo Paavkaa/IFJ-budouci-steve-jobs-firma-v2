@@ -40,6 +40,11 @@ typedef struct
     bool at_logical_line_start;
     bool last_consumed_dedent;
     int indent_depth;
+
+    /* The first name standing where a type has to be, line 0 when none. Such
+       a type is undefined (error 3), but parsing goes on so that a syntax
+       error further on still takes precedence (#197) */
+    Pos undefined_type;
 } Parser;
 
 /* Context switches of the expression parser for the contextual identifiers of
@@ -53,7 +58,8 @@ typedef struct
 
 /*
 Parses one complete program from the already initialized lexer
-  Returns 0 on success, otherwise 1 (lexical), 2 (syntax), or 99 (internal)
+  Returns 0 on success, otherwise 1 (lexical), 2 (syntax), 3 (a name used
+  as a type, which is no type of IFJ26), or 99 (internal)
   On success, *out owns the AST, on failure, *out is NULL
   On failure the shared AST arena is released as well, so any AST obtained
   from an earlier call is invalidated too

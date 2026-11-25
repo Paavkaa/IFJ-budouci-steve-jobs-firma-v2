@@ -282,6 +282,16 @@ static Type parse_type(Parser* p)
     if (p->code != 0)
         return TY_UNKNOWN;
 
+    if (tok.type == TOKEN_ID)
+    {
+        /* a name is no type of IFJ26, so the type is undefined, error 3
+           (Spec 6, p.17); parse_program reports it at the end (#197) */
+        if (p->undefined_type.line == 0)
+            p->undefined_type = (Pos){tok.line, tok.col};
+        token_t name = parser_consume(p);
+        parser_free_token_payload(&name);
+        return TY_UNKNOWN;
+    }
     if (!is_type_token(tok.type))
     {
         parser_set_error(p, 2);
@@ -1143,6 +1153,12 @@ int parser_parse(Node** out)
 
     Node* prog = parse_program(&p);
     int code = p.code != 0 ? p.code : (prog == NULL ? 2 : 0);
+    if (code == 0 && p.undefined_type.line != 0)
+    {
+        fprintf(stderr, "semantic error 3 at line %d, col %d: undefined type\n",
+                p.undefined_type.line, p.undefined_type.col);
+        code = 3;
+    }
 
     parser_cleanup(&p);
     if (code != 0)
