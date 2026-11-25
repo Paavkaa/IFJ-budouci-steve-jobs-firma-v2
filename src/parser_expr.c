@@ -799,26 +799,24 @@ Node* parser_parse_expr(Parser* p, ExprContext ctx)
         }
 
         /*
-        A member chain on a reduced operand: '(a + b).toString' and
-        '(1.2345).toString'. The dot is not a terminal of the
-        table, so it is handled here: finish the operand by reducing it to a
-        single E, then attach the chain to that E and carry on. Rule 2 leaves no
-        node for the parentheses, which is why this cannot live in
-        parse_operand() - that one only ever sees an atom.
+        A member chain on a parenthesized operand: '(a + b).toString',
+        '1 + ("ab").length' and '(("ab").length)'. The dot is not a terminal of
+        the table, so it is handled here, right after the ')' that closes the
+        operand: only that '( E )' (or the Unit '()') is reduced, the chain is
+        attached to the resulting E and the E stays an operand of whatever
+        surrounds it (#193). Rule 2 leaves no node for the parentheses, which
+        is why this cannot live in parse_operand() - that one only ever sees an
+        atom.
         */
-        if (!expect_operand && open_parens == 0 &&
-            parser_peek(p, 0).type == TOKEN_DOT)
+        if (!expect_operand && parser_peek(p, 0).type == TOKEN_DOT)
         {
-            while (highest_terminal(&stack).sym != SYM_DOLLAR)
-            {
-                if (!reduce(p, &stack))
-                    return parse_expr_cleanup(&stack, NULL);
-            }
-            if (stack.len != 2 || top(&stack).kind != IT_NONTERM)
+            if (top(&stack).kind != IT_TERM || top(&stack).sym != SYM_RPAR)
             {
                 parser_set_error(p, 2);
                 return parse_expr_cleanup(&stack, NULL);
             }
+            if (!reduce(p, &stack))
+                return parse_expr_cleanup(&stack, NULL);
             Node* receiver = parse_members(p, top(&stack).node);
             if (receiver == NULL)
                 return parse_expr_cleanup(&stack, NULL);
