@@ -1,0 +1,27 @@
+% Stručný popis modulů – informačně obohacující věta na dvojici .c/.h (Zadání §5, s. 9).
+% Každý řádek píše autor modulu (issue #85). Celkem 1/2 strany.
+% \osn{} poznámky v buňkách se po dopsání věty smažou.
+
+\section{Přehled modulů}
+
+\begin{osnova}[každý autor svůj řádek, \#85, celkem cca 1/2 strany]
+  \item \rozsah{1 věta na řádek, max. cca 25 slov} co modul dělá + co předává
+    dál nebo jaké rozhraní nabízí; ne „lexer provádí lexikální analýzu“
+\end{osnova}
+
+\begin{longtable}{>{\raggedright\arraybackslash\ttfamily}p{0.3\linewidth} p{0.62\linewidth}}
+  \toprule
+  \normalfont Soubory & Popis \\
+  \midrule
+  \endhead
+  lexer.c/.h, lexer_internal.h       & \osn{Paavkaa, vojk} \\
+  parser.c/.h                        & \osn{autor parser.c} \\
+  parser_expr.c/.h, parser_expr_internal.h & \osn{vojk} \\
+  ast.c/.h                           & \osn{Adam-idk, vojk} \\
+  semantic.c/.h                      & \osn{vojk} \\
+  symtable.c/.h                      & \osn{pysdenis} \\
+  hashtable.c/.h                     & \osn{vojk} \\
+  codegen.c/.h                       & \osn{pysdenis} \\
+  main.c                             & \osn{doplnit autora} \\
+  \bottomrule
+\end{longtable}

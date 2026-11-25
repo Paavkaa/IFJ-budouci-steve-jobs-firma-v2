@@ -1,0 +1,52 @@
+% Lexikální analýza + diagram KA (Zadání §2.2 s. 4, §5 s. 9).
+% Vlastníci: Paavkaa + vojk (text), Adam-idk (diagram #5, odchylky #6).
+% Celkem: text 1/2 + diagram 1 strana na šířku + odchylky 1/3 strany.
+% Bloky osnova jsou témata k rozepsání, ne text; po rozepsání blok smazat.
+
+\section{Lexikální analýza}
+\begin{osnova}[Paavkaa, vojk, celkem cca 1/2 strany]
+  \item \rozsah{2–3 věty} rozhraní: jak parser získává tokeny, co token nese,
+    jak se čte vstup
+  \item \rozsah{1–2 věty} identifikátory a klíčová slova: jak se rozliší
+  \item \rozsah{1–2 věty} číselné literály: podporované tvary, převod hodnoty
+  \item \rozsah{2–3 věty} řetězce: escape sekvence, víceřádkový literál,
+    interpolace (\id{INTERPOLATEDS}) a jak ji lexer předává parseru
+  \item \rozsah{2–3 věty} konce řádků: kdy lexer vydá token konce příkazu,
+    ignorování LF uvnitř závorek
+  \item \rozsah{3–4 věty} odsazení: zásobník úrovní, kdy vznikají tokeny
+    začátku a konce bloku, kdy je odsazení chybné
+  \item \rozsah{1–2 věty} lexikální chyby (kód 1) a co lexer neumí
+\end{osnova}
+
+\subsection{Konečný automat}
+\begin{osnova}[Adam-idk, \#5, celkem 1 strana na šířku]
+  \item \rozsah{1–2 věty nad diagramem} co diagram pokrývá a co je řešené mimo
+    KA (odkaz na odchylky)
+  \item \rozsah{diagram, celá strana} konvence z přednášek IFJ: počáteční stav,
+    koncové stavy pojmenované podle tokenů, hrany se znaky nebo množinami
+  \item \rozsah{legenda, 3–6 řádků} zkratky množin znaků
+  \item Pozn.: písmo po vložení alespoň 8 pt. Současné SVG z větve
+    \id{docs/fsm} (2717 px, písmo 15–19 px) vyjde na 4–5 pt: překreslit
+    hustěji, písmo alespoň cca 30 px.
+\end{osnova}
+% \begin{landscape}
+%   \begin{figure}[p]
+%     \centering
+%     \includegraphics[width=\linewidth,height=0.9\textheight,keepaspectratio]{fsm}
+%     \caption{}
+%     \label{fig:fsm}
+%   \end{figure}
+% \end{landscape}
+
+\subsection{Odchylky od standardního modelu konečného automatu}
+\begin{osnova}[Adam-idk, \#6, celkem cca 1/3 strany]
+  \item ke každé odchylce \rozsah{2–3 věty}: co se liší od KA, proč je to
+    nutné, jak je to vyřešené
+  \item zásobník odsazení
+  \item počítadlo zanoření blokových komentářů
+  \item maximal munch u prefixových kolizí
+  \item víceřádkový řetězcový literál
+  \item interpolace řetězců (pokud se týká)
+  \item U obhajoby: „Jaké třídy je jazyk přijímaný vaším lexikálním
+    analyzátorem a proč?“ (Zadání s. 7), souvisí s těmito odchylkami.
+\end{osnova}

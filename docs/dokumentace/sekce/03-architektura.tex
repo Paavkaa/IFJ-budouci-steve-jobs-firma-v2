@@ -1,0 +1,35 @@
+% Blokové schéma architektury s datovými toky (Zadání §5, s. 9).
+% Vlastník: Paavkaa, issue #84. Celkem cca 1 strana (diagram 1/2 + text 1/3–1/2).
+% Bloky osnova jsou témata k rozepsání, ne text; po rozepsání blok smazat.
+
+\section{Architektura překladače}
+
+\begin{osnova}[Paavkaa, diagram cca 1/2 strany, vektorové PDF z draw.io do \id{obrazky/}]
+  \item bloky = moduly: lexer, LL parser, parser výrazů, sémantická analýza,
+    tabulka symbolů, generátor kódu, řídicí \id{main.c}
+  \item šipky = datové toky, každá popsaná strukturou, která po ní teče
+    (zdrojový text ze stdin $\to$ tokeny $\to$ AST $\to$ AST doplněný o typy
+    $\to$ IFJcode26 na stdout)
+  \item vedlejší toky: tabulka symbolů a zásobník rozsahů, chyby $\to$ stderr
+    a návratový kód
+  \item Zadání: z diagramu a textu musí být jasné vstupy, výstupy, význam
+    komponent a jejich propojení
+\end{osnova}
+% \begin{figure}[ht]
+%   \centering
+%   \includegraphics[width=\linewidth]{architektura}
+%   \caption{}
+%   \label{fig:architektura}
+% \end{figure}
+
+\begin{osnova}[Paavkaa, text k diagramu, celkem cca 1/3–1/2 strany]
+  \item \rozsah{2–3 věty} řízení běhu: kdo spouští fáze a v jakém pořadí;
+    vztah lexer–parser (kdo si o tokeny říká)
+  \item \rozsah{2–3 věty} struktury na rozhraních (\id{\textbackslash id\{\}}
+    názvy typů): token, AST (kde je alokovaný, kdo ho uvolňuje), co do AST
+    doplní sémantika
+  \item \rozsah{1–2 věty} tabulka symbolů: kdo ji plní a kdo ji čte
+  \item \rozsah{1–2 věty} šíření chyb: jak se překlad zastaví, kdo určí
+    návratový kód, co jde na stderr
+  \item \rozsah{1 věta} výstup: kdy a kam se zapisuje IFJcode26
+\end{osnova}
