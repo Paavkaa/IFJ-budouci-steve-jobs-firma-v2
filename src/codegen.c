@@ -816,12 +816,60 @@ static bool gen_unary(Gen* g, const Node* expr)
     return true;
 }
 
+/* Generates && or ||, evaluated short-circuit from left to right (BOOLTHEN,
+ * Spec 5.2, p.10): the right operand runs only when the left one does not
+ * decide the result. For && (|| swaps false and true):
+ *     <lhs>
+ *     PUSHS bool@false
+ *     JUMPIFEQS %and<n>_short
+ *     <rhs>                      its value is the result
+ *     JUMP %and<n>_end
+ *     LABEL %and<n>_short
+ *     PUSHS bool@false
+ *     LABEL %and<n>_end
+ * Each operator takes a number from the counter of if and while. False on
+ * failure or for operands semantic analysis did not resolve to Boolean. */
+static bool gen_logical(Gen* g, const Node* expr)
+{
+    const Node* lhs = expr->bin_op.lhs;
+    const Node* rhs = expr->bin_op.rhs;
+    if (expr->type != TY_BOOL || lhs->type != TY_BOOL || rhs->type != TY_BOOL)
+    {
+        return unsupported(expr);
+    }
+    bool is_and = expr->bin_op.op == TOKEN_AND;
+    const char* name = is_and ? "and" : "or";
+    const char* decides = is_and ? "bool@false" : "bool@true";
+    unsigned n = ++g->label_count;
+
+    if (!gen_expr(g, lhs))
+    {
+        return false;
+    }
+    emit(g, "PUSHS %s", decides);
+    emit(g, "JUMPIFEQS %%%s%u_short", name, n);
+    if (!gen_expr(g, rhs))
+    {
+        return false;
+    }
+    emit(g, "JUMP %%%s%u_end", name, n);
+    emit(g, "LABEL %%%s%u_short", name, n);
+    emit(g, "PUSHS %s", decides);
+    emit(g, "LABEL %%%s%u_end", name, n);
+    return true;
+}
+
 /* Generates a binary operator: both operands onto the data stack, then the
  * operation leaves a single value in their place. Relational operators
  * produce bool and work on int, float, string and bool alike (Spec 7.4.3,
- * p.22), so they need no type. False on failure. */
+ * p.22), so they need no type. && and || skip the right operand when they
+ * can, see gen_logical. False on failure. */
 static bool gen_binary(Gen* g, const Node* expr)
 {
+    if (expr->bin_op.op == TOKEN_AND || expr->bin_op.op == TOKEN_OR)
+    {
+        return gen_logical(g, expr);
+    }
     if (!gen_expr(g, expr->bin_op.lhs) || !gen_expr(g, expr->bin_op.rhs))
     {
         return false;
