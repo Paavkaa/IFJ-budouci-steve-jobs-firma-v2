@@ -112,6 +112,59 @@ TEST_F(Decl, DirectRecursionWithoutAnAnnotationIsSix)
     EXPECT_EQ(Analyze(ProgramWithMain({FuncInfer("a", Call("a"))})), 6);
 }
 
+// The annotation is needed by every function of the cycle, also when another
+// one has it - its return type must not be inferred from the annotated one
+// (#170). Neither may the order of the definitions matter.
+TEST_F(Decl, CycleThroughAnAnnotatedFunctionIsSix)
+{
+    Node* program = ProgramWithMain(
+        {Func("ping", TY_INT, Call("pong")), FuncInfer("pong", Call("ping"))});
+    EXPECT_EQ(Analyze(program), 6);
+}
+
+TEST_F(Decl, CycleThroughAnAnnotatedFunctionDefinedLaterIsSix)
+{
+    Node* program = ProgramWithMain(
+        {FuncInfer("pong", Call("ping")), Func("ping", TY_INT, Call("pong"))});
+    EXPECT_EQ(Analyze(program), 6);
+}
+
+TEST_F(Decl, ThreeFunctionCycleWithOneUnannotatedIsSix)
+{
+    Node* program = ProgramWithMain({Func("a", TY_INT, Call("b")),
+                                     FuncInfer("b", Call("c")),
+                                     Func("c", TY_INT, Call("a"))});
+    EXPECT_EQ(Analyze(program), 6);
+}
+
+// a -> b -> a is found first; c -> b leads into a function already explored
+// whose component is still open, and that edge puts c on a cycle too
+TEST_F(Decl, CycleClosedThroughAnExploredFunctionIsSix)
+{
+    Node* program = ProgramWithMain(
+        {Func("a", TY_INT, Bin(TOKEN_PLUS, Call("b"), Call("c"))),
+         Func("b", TY_INT, Call("a")), FuncInfer("c", Call("b"))});
+    EXPECT_EQ(Analyze(program), 6);
+}
+
+TEST_F(Decl, CycleOfMethodsWithOneUnannotatedIsSix)
+{
+    Node* g = Method("g", TY_UNKNOWN, Member(Ident("value"), "h"), {});
+    g->ext_method.has_ret_type = false;
+    Node* program = ProgramWithMain(
+        {Extension(Param("value", TY_INT),
+                   {g, Method("h", TY_INT, Member(Ident("value"), "g"), {})})});
+    EXPECT_EQ(Analyze(program), 6);
+}
+
+// Calling into a cycle does not make the caller part of it
+TEST_F(Decl, UnannotatedCallerOfARecursiveFunctionIsFine)
+{
+    Node* program = ProgramWithMain(
+        {FuncInfer("f", Call("g")), Func("g", TY_INT, Call("g"))});
+    EXPECT_EQ(Analyze(program), 0);
+}
+
 TEST_F(Decl, AnInferredReturnTypeIsUsedByItsCaller)
 {
     Node* call = Call("f");

@@ -687,30 +687,45 @@ static bool is_numeric(Type type)
     return type == TY_INT || type == TY_DOUBLE;
 }
 
-/* Divides the two int values on the data stack rounding toward zero as IFJ26
- * does (Spec 3, p.8), while IDIV rounds toward minus infinity (Spec 7.4.3,
- * p.22). The two differ only when the division is not exact and the operands
- * have different signs; the floor quotient is then one less, so 1 is added.
+/**
+ * @brief Divides the two int values on the data stack rounding toward zero.
+ *
+ * IFJ26 rounds toward zero (Spec 3, p.8). Spec 7.4.3, p.22 says IDIV rounds
+ * toward minus infinity, but the reference interpreter ic26int truncates
+ * toward zero (#169), so the correction must be right for both. It looks at
+ * the remainder r = lhs - quotient * rhs: a quotient truncated toward zero
+ * leaves r with the sign of lhs (or zero), a floor quotient that differs from
+ * it is one less and leaves r with the opposite sign - only then is 1 added.
+ *
  * The operands are parked in GF@%lhs/GF@%rhs and the quotient in GF@%tmp as
- * in gen_non_strict, nothing in between can call a function. Division by
- * zero stays the interpreter's error 57 (Spec 6, p.18). */
+ * in gen_non_strict, nothing in between can call a function; rhs is not
+ * needed after r is computed, so GF@%rhs holds r. Division by zero stays the
+ * interpreter's error 57 (Spec 6, p.18).
+ *
+ * @param g the generator; the quotient is left on the data stack
+ */
 static void gen_int_div(Gen* g)
 {
     unsigned n = ++g->label_count;
     emit(g, "POPS GF@%%rhs");
     emit(g, "POPS GF@%%lhs");
     emit(g, "IDIV GF@%%tmp GF@%%lhs GF@%%rhs");
-    /* exact: quotient * rhs == lhs */
+    /* r = lhs - quotient * rhs */
+    emit(g, "PUSHS GF@%%lhs");
     emit(g, "PUSHS GF@%%tmp");
     emit(g, "PUSHS GF@%%rhs");
     emit(g, "MULS");
-    emit(g, "PUSHS GF@%%lhs");
+    emit(g, "SUBS");
+    emit(g, "POPS GF@%%rhs");
+    /* exact: r == 0 */
+    emit(g, "PUSHS GF@%%rhs");
+    emit(g, "PUSHS int@0");
     emit(g, "JUMPIFEQS %%idiv%u_end", n);
-    /* same signs: (lhs < 0) == (rhs < 0) */
-    emit(g, "PUSHS GF@%%lhs");
+    /* already toward zero: (r < 0) == (lhs < 0) */
+    emit(g, "PUSHS GF@%%rhs");
     emit(g, "PUSHS int@0");
     emit(g, "LTS");
-    emit(g, "PUSHS GF@%%rhs");
+    emit(g, "PUSHS GF@%%lhs");
     emit(g, "PUSHS int@0");
     emit(g, "LTS");
     emit(g, "JUMPIFEQS %%idiv%u_end", n);
