@@ -30,10 +30,11 @@ int main(void)
     Node* program = NULL;
     int code = parser_parse(&program);
 
-    if (code != 0)
+    if (code != 0 && code != 3)
     {
         /* The lexer knows where it stopped; the parser does not report a
-         * position of its own yet (#36) */
+         * position of its own yet (#36). An undefined type (3) it reports
+         * itself, together with the place of the type (#197) */
         lexer_status_t status = lexer_status();
         fprintf(stderr, "%s error at line %d, col %d\n",
                 code == 1   ? "lexical"
@@ -41,7 +42,7 @@ int main(void)
                             : "internal",
                 status.line, status.col);
     }
-    else
+    else if (code == 0)
     {
         ScopeStack* scopes = scope_stack_new();
         if (scopes == NULL)
