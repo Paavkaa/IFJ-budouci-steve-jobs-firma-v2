@@ -70,15 +70,15 @@ Vlastníci podle přiřazení v GitHub issues k 25. 11.; **ověřit na poradě**
 
 | # | Sekce | Soubor | Vlastník | Issue | Rozsah |
 |---|---|---|---|---|---|
-| 1 | Titulní strana | `01-titulni.tex` | Paavkaa | #88 | 1 str. |
-| 2 | Rozdělení práce a spolupráce | `02-tym.tex` | Paavkaa | #86 | ½–¾ str. |
-| 3 | Architektura | `03-architektura.tex` | Paavkaa | #84 | ~1 str. |
-| 4 | Lexikální analýza + KA | `04-lexer.tex` | Paavkaa, vojk (text); Adam-idk (KA) | #5, #6 | ½ + 1 (KA) + ⅓ str. |
-| 5 | Syntaktická analýza + LL | `05-parser.tex` | autor `parser.c` (ověřit); Adam-idk (gramatika, tabulka) | #11, #12 | ⅓–½ + 1–1½ + 1½–2 str. |
-| 6 | Výrazy + PT | `06-vyrazy.tex` | vojk | #13–#15, #123 | ⅓ + ½ + ⅓ str. |
-| 7 | Sémantická analýza | `07-semantika.tex` | vojk | #132 | ⅓–½ str. |
-| 8 | Tabulka symbolů | `08-tabulka-symbolu.tex` | vojk (hashtable), pysdenis (symtable) | #16, #18, #40 | ⅓–½ str. |
-| 9 | Generování kódu | `09-codegen.tex` | pysdenis | | ⅓–½ str. |
+| 1 | Titulní strana | `01-titulni.tex` | Tereza Pavelková | #88 | 1 str. |
+| 2 | Rozdělení práce a spolupráce | `02-tym.tex` | Tereza Pavelková | #86 | ½–¾ str. |
+| 3 | Architektura | `03-architektura.tex` | Tereza Pavelková | #84 | ~1 str. |
+| 4 | Lexikální analýza + KA | `04-lexer.tex` | Tereza Pavelková, Vojtěch Tmej (text); Adam Pytlík (KA) | #5, #6 | ½ + 1 (KA) + ⅓ str. |
+| 5 | Syntaktická analýza + LL | `05-parser.tex` | Adam Pytlík (text, gramatika, tabulka) | #11, #12 | ⅓–½ + 1–1½ + 1½–2 str. |
+| 6 | Výrazy + PT | `06-vyrazy.tex` | Vojtěch Tmej | #13–#15, #123 | ⅓ + ½ + ⅓ str. |
+| 7 | Sémantická analýza | `07-semantika.tex` | Vojtěch Tmej | #132 | ⅓–½ str. |
+| 8 | Tabulka symbolů | `08-tabulka-symbolu.tex` | Vojtěch Tmej (hashtable), Denis Pyš (symtable) | #16, #18, #40 | ⅓–½ str. |
+| 9 | Generování kódu | `09-codegen.tex` | Denis Pyš | | ⅓–½ str. |
 | 10 | Přehled modulů | `10-moduly.tex` | každý svůj řádek | #85 | ½ str. |
 | 11 | Využití AI | `11-ai.tex` | všichni | #87 | ½ str. |
 | 12 | Literatura | `12-literatura.tex` | všichni | | ¼ str. |
