@@ -185,6 +185,98 @@ TEST(ExprAst, ParenthesisedOperandStaysALeaf) {
     EXPECT_EQ(parsed.root()->kind, N_IDENT);
 }
 
+// --- Clen za uzavorkovanym operandem (#193) -------------------------------
+
+// '.clen' po ')' se vaze jen na zavorku, ne na cely dosavadni vyraz:
+// '1 + ("ab").length' je 1 + 2, ne (1 + "ab").length
+TEST(ExprAst, MemberAfterParenBindsToTheParenOnly) {
+    const ParsedExpr parsed("1 + (\"ab\").length\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+
+    const Node *root = parsed.root();
+    ASSERT_EQ(root->kind, N_BIN_OP);
+    EXPECT_EQ(root->bin_op.op, TOKEN_PLUS);
+    EXPECT_EQ(root->bin_op.lhs->kind, N_INT_LIT);
+    const Node *member = root->bin_op.rhs;
+    ASSERT_EQ(member->kind, N_MEMBER);
+    EXPECT_STREQ(member->member.name, "length");
+    EXPECT_EQ(member->member.receiver->kind, N_STRING_LIT);
+}
+
+// Unarni minus bere cely clen: '-("ab").length' je -2
+TEST(ExprAst, UnaryMinusTakesTheWholeMemberChain) {
+    const ParsedExpr parsed("-(\"ab\").length\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+
+    const Node *root = parsed.root();
+    ASSERT_EQ(root->kind, N_UNARY_OP);
+    EXPECT_EQ(root->unary_op.op, TOKEN_MINUS);
+    ASSERT_EQ(root->unary_op.operand->kind, N_MEMBER);
+    EXPECT_STREQ(root->unary_op.operand->member.name, "length");
+}
+
+// Uvnitr dalsich zavorek uz to neni syntakticka chyba
+TEST(ExprAst, MemberAfterParenInsideParens) {
+    const ParsedExpr parsed("((s).length) + 1\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+
+    const Node *root = parsed.root();
+    ASSERT_EQ(root->kind, N_BIN_OP);
+    ASSERT_EQ(root->bin_op.lhs->kind, N_MEMBER);
+    EXPECT_EQ(root->bin_op.lhs->member.receiver->kind, N_IDENT);
+    EXPECT_EQ(root->bin_op.rhs->kind, N_INT_LIT);
+}
+
+// Zavorka kolem celeho vyrazu dal dava clen celemu vyrazu
+// a retezeni pokracuje: '(1 + 2).toString.length'
+TEST(ExprAst, MemberChainOnAParenthesisedSum) {
+    const ParsedExpr parsed("\"a\" + (1 + 2).toString.length\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+
+    const Node *root = parsed.root();
+    ASSERT_EQ(root->kind, N_BIN_OP);
+    const Node *length = root->bin_op.rhs;
+    ASSERT_EQ(length->kind, N_MEMBER);
+    EXPECT_STREQ(length->member.name, "length");
+    const Node *to_string = length->member.receiver;
+    ASSERT_EQ(to_string->kind, N_MEMBER);
+    EXPECT_STREQ(to_string->member.name, "toString");
+    ASSERT_EQ(to_string->member.receiver->kind, N_BIN_OP);
+    EXPECT_EQ(to_string->member.receiver->bin_op.op, TOKEN_PLUS);
+}
+
+// Metoda s argumenty na zavorce uprostred vyrazu: '(v - 1).f(2) * v'
+TEST(ExprAst, MethodCallAfterParenIsAnOperand) {
+    const ParsedExpr parsed("(v - 1).f(2) * v\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+
+    const Node *root = parsed.root();
+    ASSERT_EQ(root->kind, N_BIN_OP);
+    EXPECT_EQ(root->bin_op.op, TOKEN_MUL);
+    const Node *call = root->bin_op.lhs;
+    ASSERT_EQ(call->kind, N_MEMBER);
+    EXPECT_STREQ(call->member.name, "f");
+    EXPECT_NE(call->member.arg_lists.head, nullptr);
+    EXPECT_EQ(call->member.receiver->kind, N_BIN_OP);
+}
+
+// '()' je taky operand v zavorkach: '().toString'
+TEST(ExprAst, MemberOnTheUnitLiteral) {
+    const ParsedExpr parsed("\"x\" + ().toString\n");
+    ASSERT_EQ(parsed.status(), 0);
+    ASSERT_NE(parsed.root(), nullptr);
+
+    const Node *member = parsed.root()->bin_op.rhs;
+    ASSERT_EQ(member->kind, N_MEMBER);
+    ASSERT_EQ(member->member.receiver->kind, N_IDENT);
+    EXPECT_STREQ(member->member.receiver->ident.name, UNIT_LITERAL_NAME);
+}
+
 // Unarni minus ma prioritu 1, takze vaze driv nez nasobeni
 TEST(ExprAst, UnaryMinusBindsTighterThanMul) {
     const ParsedExpr parsed("-a * b\n");
