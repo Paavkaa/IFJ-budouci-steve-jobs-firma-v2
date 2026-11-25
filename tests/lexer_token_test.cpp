@@ -110,6 +110,18 @@ namespace
                   }));
     }
 
+    // Members on number literals: only a digit makes the dot a fraction (#194)
+    TEST_F(NextTokenTest, MembersOnNumberLiterals)
+    {
+        EXPECT_EQ(Lex("3.toString 1.5.floor .5.toInt"),
+                  (std::vector<token_type_t>{
+                      TOKEN_INT_LIT, TOKEN_DOT, TOKEN_ID,
+                      TOKEN_DOUBLE_LIT, TOKEN_DOT, TOKEN_ID,
+                      TOKEN_DOUBLE_LIT, TOKEN_DOT, TOKEN_ID,
+                      TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
     // A leading '.' reaches the number scanner only when a digit follows it.
     TEST_F(NextTokenTest, LeadingDotNeedsADigit)
     {
