@@ -366,16 +366,23 @@ TEST_F(Call_, ToStringWorksOnAnyValue)
     EXPECT_EQ(member->type, TY_STRING);
 }
 
-// A member is not a name, so an unknown one is 5, not 3 (#43)
-TEST_F(Call_, AMemberOnAWrongReceiverTypeIsFive)
+// A member the receiver type does not have is an undefined function of that
+// type, so 3 (#190)
+TEST_F(Call_, AMemberOnAWrongReceiverTypeIsThree)
 {
-    EXPECT_EQ(Analyze(InFunc(TY_INT, Member(Int(5), "length"))), 5);
+    EXPECT_EQ(Analyze(InFunc(TY_INT, Member(Int(5), "length"))), 3);
 }
 
-// Value members are written without an empty argument list (Spec 5.4, p.12)
-TEST_F(Call_, AValueMemberWithParenthesesIsFive)
+TEST_F(Call_, AnUnknownMemberIsThree)
 {
-    EXPECT_EQ(Analyze(InFunc(TY_INT, Member(Str("abc"), "length", {{}}))), 5);
+    EXPECT_EQ(Analyze(InFunc(TY_INT, Member(Str("abc"), "size"))), 3);
+}
+
+// Value members are written without an empty argument list (Spec 5.4, p.12),
+// so "abc".length() looks for a method length, which String does not have
+TEST_F(Call_, AValueMemberWithParenthesesIsThree)
+{
+    EXPECT_EQ(Analyze(InFunc(TY_INT, Member(Str("abc"), "length", {{}}))), 3);
 }
 
 TEST_F(Call_, AParameterlessMethodIsCalledWithoutParentheses)
@@ -420,7 +427,7 @@ TEST_F(Call_, AMethodOfAnotherReceiverTypeIsNotFound)
                   {Method("twice", TY_INT, Int(1), {})}),
         Func("g", TY_INT, Member(Str("a"), "twice")),
     });
-    EXPECT_EQ(Analyze(program), 5);
+    EXPECT_EQ(Analyze(program), 3);
 }
 
 // --- the result of a body (#48b, Spec 2.3, p.6, rule 2) ---
