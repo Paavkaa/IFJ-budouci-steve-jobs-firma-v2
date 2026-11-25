@@ -665,14 +665,25 @@ static bool gen_call(Gen* g, const Node* call, const char* name,
 
 /* floor of a Double (VALMEM, Spec 5.4, p.12): there is no instruction for it,
  * so FLOAT2INT cuts the fraction off and a result that ended up above the
- * value - a negative number with a fraction - goes one lower. */
+ * value - a negative number with a fraction - goes one lower. A value with no
+ * fraction is its own floor, which keeps -0.0. From 2^52 up in magnitude a
+ * Double has no fraction at all, and FLOAT2INT would overflow int64 there, so
+ * such a value is returned before the conversion. */
 static void member_floor(Gen* g)
 {
     unsigned n = ++g->label_count;
     emit(g, "DEFVAR TF@%%i");
-    emit(g, "FLOAT2INT TF@%%i TF@%%p1");
-    emit(g, "INT2FLOAT TF@%%r TF@%%i");
+    emit(g, "DEFVAR TF@%%cut");
     emit(g, "DEFVAR TF@%%bad");
+    emit(g, "MOVE TF@%%r TF@%%p1");
+    emit(g, "LT TF@%%bad TF@%%p1 float@0x1p+52");
+    emit(g, "JUMPIFEQ %%floor%u_end TF@%%bad bool@false", n);
+    emit(g, "GT TF@%%bad TF@%%p1 float@-0x1p+52");
+    emit(g, "JUMPIFEQ %%floor%u_end TF@%%bad bool@false", n);
+    emit(g, "FLOAT2INT TF@%%i TF@%%p1");
+    emit(g, "INT2FLOAT TF@%%cut TF@%%i");
+    emit(g, "JUMPIFEQ %%floor%u_end TF@%%cut TF@%%p1", n);
+    emit(g, "MOVE TF@%%r TF@%%cut");
     emit(g, "GT TF@%%bad TF@%%r TF@%%p1");
     emit(g, "JUMPIFEQ %%floor%u_end TF@%%bad bool@false", n);
     emit(g, "SUB TF@%%r TF@%%r float@0x1p+0");

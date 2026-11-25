@@ -100,12 +100,31 @@ TEST_F(MemberTest, FloorGoesOneLowerAfterCuttingANegativeFraction)
     EXPECT_EQ(Eval(Member(Typed(Ident("d"), TY_DOUBLE), "floor", TY_DOUBLE)),
               Join({{"PUSHS LF@d$2"},
                     Frame(),
-                    {"DEFVAR TF@%i", "FLOAT2INT TF@%i TF@%p1",
-                     "INT2FLOAT TF@%r TF@%i", "DEFVAR TF@%bad",
-                     "GT TF@%bad TF@%r TF@%p1",
+                    {"DEFVAR TF@%i", "DEFVAR TF@%cut", "DEFVAR TF@%bad",
+                     "MOVE TF@%r TF@%p1", "LT TF@%bad TF@%p1 float@0x1p+52",
+                     "JUMPIFEQ %floor1_end TF@%bad bool@false",
+                     "GT TF@%bad TF@%p1 float@-0x1p+52",
+                     "JUMPIFEQ %floor1_end TF@%bad bool@false",
+                     "FLOAT2INT TF@%i TF@%p1", "INT2FLOAT TF@%cut TF@%i",
+                     "JUMPIFEQ %floor1_end TF@%cut TF@%p1",
+                     "MOVE TF@%r TF@%cut", "GT TF@%bad TF@%r TF@%p1",
                      "JUMPIFEQ %floor1_end TF@%bad bool@false",
                      "SUB TF@%r TF@%r float@0x1p+0", "LABEL %floor1_end",
                      "PUSHS TF@%r"}}));
+}
+
+TEST_F(MemberTest, FloorReturnsAValueWithoutAFractionBeforeFloat2Int)
+{
+    // From 2^52 up a Double is whole and FLOAT2INT would overflow int64, so
+    // both bounds jump to the end with the receiver as the result
+    Lines body = Eval(Member(Typed(Ident("d"), TY_DOUBLE), "floor", TY_DOUBLE));
+    auto at = [&](const std::string& line)
+    { return std::find(body.begin(), body.end(), line) - body.begin(); };
+    const auto convert = at("FLOAT2INT TF@%i TF@%p1");
+    EXPECT_LT(at("LT TF@%bad TF@%p1 float@0x1p+52"), convert);
+    EXPECT_LT(at("GT TF@%bad TF@%p1 float@-0x1p+52"), convert);
+    EXPECT_LT(at("MOVE TF@%r TF@%p1"), convert);
+    EXPECT_LT(convert, static_cast<long>(body.size()));
 }
 
 TEST_F(MemberTest, ToStringConvertsByTheReceiverType)
