@@ -781,18 +781,27 @@ static void gen_concat(Gen* g)
     emit(g, "PUSHS GF@%%tmp");
 }
 
-/* Generates unary minus as multiplication by -1: IFJcode26 has no negation,
- * and unlike 0 - x it keeps the sign of -(0.0). False for another operator
- * or a type that is not a number. */
+/* Generates a unary operator. Minus is multiplication by -1: IFJcode26 has no
+ * negation, and unlike 0 - x it keeps the sign of -(0.0). ! of a Boolean is
+ * NOTS (BOOLTHEN, Spec 5.2, p.10). False for another operator or a type the
+ * operator does not take. */
 static bool gen_unary(Gen* g, const Node* expr)
 {
-    if (expr->unary_op.op != TOKEN_MINUS || !is_numeric(expr->type))
+    token_type_t op = expr->unary_op.op;
+    bool typed = (op == TOKEN_MINUS && is_numeric(expr->type)) ||
+                 (op == TOKEN_NOT && expr->type == TY_BOOL);
+    if (!typed)
     {
         return unsupported(expr);
     }
     if (!gen_expr(g, expr->unary_op.operand))
     {
         return false;
+    }
+    if (op == TOKEN_NOT)
+    {
+        emit(g, "NOTS");
+        return true;
     }
     emit(g, "PUSHS %s", expr->type == TY_INT ? "int@-1" : "float@-0x1p+0");
     emit(g, "MULS");
