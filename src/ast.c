@@ -61,6 +61,7 @@ Node* ast_new(NodeKind kind, int line, int col)
     n->kind = kind;
     n->pos.line = line;
     n->pos.col = col;
+    n->type = TY_UNKNOWN;
     return n;
 }
 
