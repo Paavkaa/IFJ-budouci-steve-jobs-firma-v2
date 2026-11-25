@@ -671,6 +671,108 @@ static bool gen_call(Gen* g, const Node* call, const char* name,
     return true;
 }
 
+/* floor of a Double (VALMEM, Spec 5.4, p.12): there is no instruction for it,
+ * so FLOAT2INT cuts the fraction off and a result that ended up above the
+ * value - a negative number with a fraction - goes one lower. A value with no
+ * fraction is its own floor, which keeps -0.0. From 2^52 up in magnitude a
+ * Double has no fraction at all, and FLOAT2INT would overflow int64 there, so
+ * such a value is returned before the conversion. */
+static void member_floor(Gen* g)
+{
+    unsigned n = ++g->label_count;
+    emit(g, "DEFVAR TF@%%i");
+    emit(g, "DEFVAR TF@%%cut");
+    emit(g, "DEFVAR TF@%%bad");
+    emit(g, "MOVE TF@%%r TF@%%p1");
+    emit(g, "LT TF@%%bad TF@%%p1 float@0x1p+52");
+    emit(g, "JUMPIFEQ %%floor%u_end TF@%%bad bool@false", n);
+    emit(g, "GT TF@%%bad TF@%%p1 float@-0x1p+52");
+    emit(g, "JUMPIFEQ %%floor%u_end TF@%%bad bool@false", n);
+    emit(g, "FLOAT2INT TF@%%i TF@%%p1");
+    emit(g, "INT2FLOAT TF@%%cut TF@%%i");
+    emit(g, "JUMPIFEQ %%floor%u_end TF@%%cut TF@%%p1", n);
+    emit(g, "MOVE TF@%%r TF@%%cut");
+    emit(g, "GT TF@%%bad TF@%%r TF@%%p1");
+    emit(g, "JUMPIFEQ %%floor%u_end TF@%%bad bool@false", n);
+    emit(g, "SUB TF@%%r TF@%%r float@0x1p+0");
+    emit(g, "LABEL %%floor%u_end", n);
+}
+
+/* A member of a value written without parentheses (VALMEM, Spec 5.4, p.12):
+ * its code computes TF@%r from the receiver in TF@%p1, like a built-in
+ * function. receiver is the type the member applies to, TY_UNKNOWN for any
+ * value; toString then gets the receiver type as toStr does. */
+typedef struct
+{
+    Type receiver;
+    const char* name;
+    void (*body)(Gen* g);
+    void (*typed_body)(Gen* g, Type arg);
+} Member;
+
+static const Member members[] = {
+    {TY_UNKNOWN, "toString", NULL, builtin_to_str},
+    {TY_DOUBLE, "toInt", builtin_to_int, NULL},
+    {TY_DOUBLE, "floor", member_floor, NULL},
+    {TY_STRING, "length", builtin_str_length, NULL},
+};
+
+/* Returns the value member name of a receiver of type receiver, NULL if
+ * there is none. */
+static const Member* find_member(Type receiver, const char* name)
+{
+    for (size_t i = 0; i < sizeof members / sizeof members[0]; i++)
+    {
+        if ((members[i].receiver == TY_UNKNOWN ||
+             members[i].receiver == receiver) &&
+            strcmp(members[i].name, name) == 0)
+        {
+            return &members[i];
+        }
+    }
+    return NULL;
+}
+
+/* Generates receiver.name (N_MEMBER). The receiver is evaluated onto the data
+ * stack before CREATEFRAME, since it may call a function itself, and then
+ * becomes TF@%p1 of a fresh TF the member code works in, exactly as the
+ * argument of a built-in function. With want_value the result is left on the
+ * data stack. False for a member semantic analysis did not resolve. */
+static bool gen_member(Gen* g, const Node* expr, bool want_value)
+{
+    const Node* receiver = expr->member.receiver;
+    const Member* member = NULL;
+    if (receiver != NULL && expr->member.arg_lists.head == NULL)
+    {
+        member = find_member(receiver->type, expr->member.name);
+    }
+    if (member == NULL || receiver->type == TY_UNKNOWN)
+    {
+        return unsupported(expr);
+    }
+    if (!gen_expr(g, receiver))
+    {
+        return false;
+    }
+    emit(g, "CREATEFRAME");
+    emit(g, "DEFVAR TF@%%p1");
+    emit(g, "POPS TF@%%p1");
+    emit(g, "DEFVAR TF@%%r");
+    if (member->typed_body != NULL)
+    {
+        member->typed_body(g, receiver->type);
+    }
+    else
+    {
+        member->body(g);
+    }
+    if (want_value)
+    {
+        emit(g, "PUSHS TF@%%r");
+    }
+    return true;
+}
+
 /* Applies a non-strict comparison to the two values on the data stack as
  * (strict || equal): LE/GE do not exist (Spec 7.4.3, p.22) and NOT of the
  * opposite comparison would turn true for NaN. The operands are parked in
@@ -928,6 +1030,8 @@ static bool gen_expr(Gen* g, const Node* expr)
     {
     case N_CALL:
         return gen_call(g, expr, expr->call.name, &expr->call.arg_lists, true);
+    case N_MEMBER:
+        return gen_member(g, expr, true);
     case N_BIN_OP:
         return gen_binary(g, expr);
     case N_UNARY_OP:
@@ -960,6 +1064,10 @@ static bool gen_discard(Gen* g, const Node* expr)
     if (expr->kind == N_CALL)
     {
         return gen_call(g, expr, expr->call.name, &expr->call.arg_lists, false);
+    }
+    if (expr->kind == N_MEMBER)
+    {
+        return gen_member(g, expr, false);
     }
     if (!gen_expr(g, expr))
     {
