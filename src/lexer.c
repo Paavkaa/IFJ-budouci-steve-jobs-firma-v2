@@ -500,6 +500,7 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
     token->col = lexer->col;
 
     bool is_double = false;
+    bool dot_of_member = false;
     int c;
 
     if (is_digit(lexer_peek_char(lexer, 1)))
@@ -509,6 +510,11 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
             lexer->error = LEXER_LEX_ERROR;
             return;
         }
+        /* The fraction is mandatory (Spec 1.1, p.2), so a dot with a letter
+         * after it is not part of the literal: in 3.toString it belongs to
+         * the member and the literal is the Int 3 (#194) */
+        int next = lexer_peek_char(lexer, 1);
+        dot_of_member = c == '.' && is_id_start(next) && next != '_';
     }
     else
     {
@@ -516,7 +522,7 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
         assert(c == '.');
     }
 
-    if (c == '.')
+    if (c == '.' && !dot_of_member)
     {
         is_double = true;
         if (!lexer_scan_digits(lexer, &c))

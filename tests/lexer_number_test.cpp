@@ -234,6 +234,20 @@ TEST_F(ScanNumberTest, RejectsAnExponentWithoutDigits) {
     }
 }
 
+// A dot with a letter after it belongs to a member, not to the literal:
+// 3.toString is the Int 3 followed by '.' (Spec 1.1, p.2, #194).
+TEST_F(ScanNumberTest, EndsAnIntLiteralBeforeTheDotOfAMember) {
+    for (const char *input : {"3.toString", "42.length", "7.E"}) {
+        Open(input);
+        token_t token{};
+
+        lexer_scan_number(&lex, &token);
+        ASSERT_EQ(lex.error, LEXER_NO_ERROR) << input;
+        EXPECT_EQ(token.type, TOKEN_INT_LIT) << input;
+        EXPECT_EQ(lexer_peek_char(&lex, 1), '.') << input;
+    }
+}
+
 // --- reader interaction --------------------------------------------------
 
 TEST_F(ScanNumberTest, StopsAtTheFirstCharacterThatIsNotPartOfTheLiteral) {
