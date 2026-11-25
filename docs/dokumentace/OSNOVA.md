@@ -113,7 +113,6 @@ Rozsah je uvedený u každého bodu v hranatých závorkách: `[2–3 věty]`,
 Výjimkou je titulní strana (`01-titulni.tex`), která je předvyplněná. U ní
 zbývá jen doplnit a ověřit body v jejím `% TODO`:
 
-- Adamovo příjmení (login `xpytlia00`).
 - Vedoucí je tučně. Musí to být vedoucí týmu v IS VUT; název týmu se generuje
   z jeho loginu (Zadání s. 1).
 - Procenta musí sedět se souborem `rozdeleni` (Zadání §6.1, s. 10). Ten je
