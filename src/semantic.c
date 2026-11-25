@@ -305,13 +305,30 @@ static Type check_if_stmt(Sem* s, Node* st, bool* returns)
     Rule 3: the body of a function may end with an if used as a statement
     only when the results of all its branches are Unit (or a branch ends
     with a return, or the return type is explicitly Unit - check_fn_body
-    judges those). Otherwise the block has no usable result, which is what
-    TY_UNKNOWN says here; for the body of a loop such a value is simply
-    thrown away.
+    judges those).
     */
     if ((then_returns || then_type == TY_UNIT) &&
         (else_returns || else_type == TY_UNIT))
         return TY_UNIT;
+
+    /*
+    Rule 3 holds only when the if is not an expression: with CONTROL an if
+    with else is one (Spec 5.3, p.11), and its result is the value of the
+    branch taken (#189). A branch ending with a return gives no value, the
+    others have to agree on the type, Int and Double meeting in Double.
+    Otherwise the block has no usable result, which is what TY_UNKNOWN says
+    here; for the body of a loop such a value is simply thrown away.
+    */
+    if (st->if_stmt.else_body == NULL)
+        return TY_UNKNOWN;
+    if (then_returns)
+        return else_type;
+    if (else_returns)
+        return then_type;
+    if (then_type == else_type)
+        return then_type;
+    if (sem_is_numeric(then_type) && sem_is_numeric(else_type))
+        return TY_DOUBLE;
     return TY_UNKNOWN;
 }
 
@@ -503,6 +520,15 @@ static bool coerce_stmt_value(Sem* s, Node* st, Type want)
         if (value == NULL)
             return false;
         st->expr_stmt.expr = value;
+        st->type = want;
+        return true;
+    }
+    if (st->kind == N_IF_STMT)
+    {
+        /* an if with a value (CONTROL) converts in each of its branches */
+        if (!sem_coerce_body_result(s, &st->if_stmt.then_body, want) ||
+            !sem_coerce_body_result(s, &st->if_stmt.else_body, want))
+            return false;
         st->type = want;
         return true;
     }
@@ -1225,6 +1251,9 @@ static bool check_fn_body(Sem* s, SymFunc* fn)
                             sem_type_name(result));
         fn->ret_type = result;
         *fn_ret_type(fn) = result;
+        /* an inferred Double may still come from an Int branch of an if */
+        if (result == TY_DOUBLE && !sem_coerce_body_result(s, body, result))
+            return false;
     }
     else if (fn->ret_type != TY_UNIT && !returns)
     {

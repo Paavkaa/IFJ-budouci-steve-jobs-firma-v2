@@ -89,6 +89,12 @@ runs only evaluates the condition once:
     LABEL %while<n>_end
 The body declares nothing itself: its locals were declared after PUSHFRAME.
 
+An if used as an expression (#174, CONTROL) has the layout of the if
+statement, but each branch leaves its value on the data stack; a block
+branch runs its statements and its last one gives the value. A body ending
+with an if with else gives its value the same way (Spec 2.3 rule 3). The
+locals of block branches are declared after PUSHFRAME like all others.
+
 Built-in functions (#62, #64, #65) are generated inline at the call site,
 there is no function to CALL. The arguments go to a fresh TF exactly as for
 a user function (TF@%p<n>), and the code of the built-in uses that TF as its
@@ -418,6 +424,13 @@ static void builtin_read_double(Gen* g)
     gen_read(g, "float", "float@0x0p+0");
 }
 
+/* readBoolean() (BOOLTHEN, Spec 5.2, p.10): READ gives nil for everything
+ * but exactly "true" and "false", EOF included, and that reads as false. */
+static void builtin_read_boolean(Gen* g)
+{
+    gen_read(g, "bool", "bool@false");
+}
+
 static void builtin_str_length(Gen* g)
 {
     emit(g, "STRLEN TF@%%r TF@%%p1");
@@ -553,6 +566,7 @@ static const Builtin builtins[] = {
     {"readLine", 0, builtin_read_line, NULL},
     {"readInt", 0, builtin_read_int, NULL},
     {"readDouble", 0, builtin_read_double, NULL},
+    {"readBoolean", 0, builtin_read_boolean, NULL},
     {"strLength", 1, builtin_str_length, NULL},
     {"subStr", 3, builtin_sub_str, NULL},
     {"ord", 2, builtin_ord, NULL},
@@ -659,6 +673,108 @@ static bool gen_call(Gen* g, const Node* call, const char* name,
     else if (!want_value && !callee_unit)
     {
         emit(g, "POPS GF@%%tmp");
+    }
+    return true;
+}
+
+/* floor of a Double (VALMEM, Spec 5.4, p.12): there is no instruction for it,
+ * so FLOAT2INT cuts the fraction off and a result that ended up above the
+ * value - a negative number with a fraction - goes one lower. A value with no
+ * fraction is its own floor, which keeps -0.0. From 2^52 up in magnitude a
+ * Double has no fraction at all, and FLOAT2INT would overflow int64 there, so
+ * such a value is returned before the conversion. */
+static void member_floor(Gen* g)
+{
+    unsigned n = ++g->label_count;
+    emit(g, "DEFVAR TF@%%i");
+    emit(g, "DEFVAR TF@%%cut");
+    emit(g, "DEFVAR TF@%%bad");
+    emit(g, "MOVE TF@%%r TF@%%p1");
+    emit(g, "LT TF@%%bad TF@%%p1 float@0x1p+52");
+    emit(g, "JUMPIFEQ %%floor%u_end TF@%%bad bool@false", n);
+    emit(g, "GT TF@%%bad TF@%%p1 float@-0x1p+52");
+    emit(g, "JUMPIFEQ %%floor%u_end TF@%%bad bool@false", n);
+    emit(g, "FLOAT2INT TF@%%i TF@%%p1");
+    emit(g, "INT2FLOAT TF@%%cut TF@%%i");
+    emit(g, "JUMPIFEQ %%floor%u_end TF@%%cut TF@%%p1", n);
+    emit(g, "MOVE TF@%%r TF@%%cut");
+    emit(g, "GT TF@%%bad TF@%%r TF@%%p1");
+    emit(g, "JUMPIFEQ %%floor%u_end TF@%%bad bool@false", n);
+    emit(g, "SUB TF@%%r TF@%%r float@0x1p+0");
+    emit(g, "LABEL %%floor%u_end", n);
+}
+
+/* A member of a value written without parentheses (VALMEM, Spec 5.4, p.12):
+ * its code computes TF@%r from the receiver in TF@%p1, like a built-in
+ * function. receiver is the type the member applies to, TY_UNKNOWN for any
+ * value; toString then gets the receiver type as toStr does. */
+typedef struct
+{
+    Type receiver;
+    const char* name;
+    void (*body)(Gen* g);
+    void (*typed_body)(Gen* g, Type arg);
+} Member;
+
+static const Member members[] = {
+    {TY_UNKNOWN, "toString", NULL, builtin_to_str},
+    {TY_DOUBLE, "toInt", builtin_to_int, NULL},
+    {TY_DOUBLE, "floor", member_floor, NULL},
+    {TY_STRING, "length", builtin_str_length, NULL},
+};
+
+/* Returns the value member name of a receiver of type receiver, NULL if
+ * there is none. */
+static const Member* find_member(Type receiver, const char* name)
+{
+    for (size_t i = 0; i < sizeof members / sizeof members[0]; i++)
+    {
+        if ((members[i].receiver == TY_UNKNOWN ||
+             members[i].receiver == receiver) &&
+            strcmp(members[i].name, name) == 0)
+        {
+            return &members[i];
+        }
+    }
+    return NULL;
+}
+
+/* Generates receiver.name (N_MEMBER). The receiver is evaluated onto the data
+ * stack before CREATEFRAME, since it may call a function itself, and then
+ * becomes TF@%p1 of a fresh TF the member code works in, exactly as the
+ * argument of a built-in function. With want_value the result is left on the
+ * data stack. False for a member semantic analysis did not resolve. */
+static bool gen_member(Gen* g, const Node* expr, bool want_value)
+{
+    const Node* receiver = expr->member.receiver;
+    const Member* member = NULL;
+    if (receiver != NULL && expr->member.arg_lists.head == NULL)
+    {
+        member = find_member(receiver->type, expr->member.name);
+    }
+    if (member == NULL || receiver->type == TY_UNKNOWN)
+    {
+        return unsupported(expr);
+    }
+    if (!gen_expr(g, receiver))
+    {
+        return false;
+    }
+    emit(g, "CREATEFRAME");
+    emit(g, "DEFVAR TF@%%p1");
+    emit(g, "POPS TF@%%p1");
+    emit(g, "DEFVAR TF@%%r");
+    if (member->typed_body != NULL)
+    {
+        member->typed_body(g, receiver->type);
+    }
+    else
+    {
+        member->body(g);
+    }
+    if (want_value)
+    {
+        emit(g, "PUSHS TF@%%r");
     }
     return true;
 }
@@ -849,12 +965,16 @@ static bool gen_interp(Gen* g, const Node* expr)
     return true;
 }
 
-/* Generates unary minus as multiplication by -1: IFJcode26 has no negation,
- * and unlike 0 - x it keeps the sign of -(0.0). False for another operator
- * or a type that is not a number. */
+/* Generates a unary operator. Minus is multiplication by -1: IFJcode26 has no
+ * negation, and unlike 0 - x it keeps the sign of -(0.0). ! of a Boolean is
+ * NOTS (BOOLTHEN, Spec 5.2, p.10). False for another operator or a type the
+ * operator does not take. */
 static bool gen_unary(Gen* g, const Node* expr)
 {
-    if (expr->unary_op.op != TOKEN_MINUS || !is_numeric(expr->type))
+    token_type_t op = expr->unary_op.op;
+    bool typed = (op == TOKEN_MINUS && is_numeric(expr->type)) ||
+                 (op == TOKEN_NOT && expr->type == TY_BOOL);
+    if (!typed)
     {
         return unsupported(expr);
     }
@@ -862,17 +982,70 @@ static bool gen_unary(Gen* g, const Node* expr)
     {
         return false;
     }
+    if (op == TOKEN_NOT)
+    {
+        emit(g, "NOTS");
+        return true;
+    }
     emit(g, "PUSHS %s", expr->type == TY_INT ? "int@-1" : "float@-0x1p+0");
     emit(g, "MULS");
+    return true;
+}
+
+/* Generates && or ||, evaluated short-circuit from left to right (BOOLTHEN,
+ * Spec 5.2, p.10): the right operand runs only when the left one does not
+ * decide the result. For && (|| swaps false and true):
+ *     <lhs>
+ *     PUSHS bool@false
+ *     JUMPIFEQS %and<n>_short
+ *     <rhs>                      its value is the result
+ *     JUMP %and<n>_end
+ *     LABEL %and<n>_short
+ *     PUSHS bool@false
+ *     LABEL %and<n>_end
+ * Each operator takes a number from the counter of if and while. False on
+ * failure or for operands semantic analysis did not resolve to Boolean. */
+static bool gen_logical(Gen* g, const Node* expr)
+{
+    const Node* lhs = expr->bin_op.lhs;
+    const Node* rhs = expr->bin_op.rhs;
+    if (expr->type != TY_BOOL || lhs->type != TY_BOOL || rhs->type != TY_BOOL)
+    {
+        return unsupported(expr);
+    }
+    bool is_and = expr->bin_op.op == TOKEN_AND;
+    const char* name = is_and ? "and" : "or";
+    const char* decides = is_and ? "bool@false" : "bool@true";
+    unsigned n = ++g->label_count;
+
+    if (!gen_expr(g, lhs))
+    {
+        return false;
+    }
+    emit(g, "PUSHS %s", decides);
+    emit(g, "JUMPIFEQS %%%s%u_short", name, n);
+    if (!gen_expr(g, rhs))
+    {
+        return false;
+    }
+    emit(g, "JUMP %%%s%u_end", name, n);
+    emit(g, "LABEL %%%s%u_short", name, n);
+    emit(g, "PUSHS %s", decides);
+    emit(g, "LABEL %%%s%u_end", name, n);
     return true;
 }
 
 /* Generates a binary operator: both operands onto the data stack, then the
  * operation leaves a single value in their place. Relational operators
  * produce bool and work on int, float, string and bool alike (Spec 7.4.3,
- * p.22), so they need no type. False on failure. */
+ * p.22), so they need no type. && and || skip the right operand when they
+ * can, see gen_logical. False on failure. */
 static bool gen_binary(Gen* g, const Node* expr)
 {
+    if (expr->bin_op.op == TOKEN_AND || expr->bin_op.op == TOKEN_OR)
+    {
+        return gen_logical(g, expr);
+    }
     if (!gen_expr(g, expr->bin_op.lhs) || !gen_expr(g, expr->bin_op.rhs))
     {
         return false;
@@ -916,6 +1089,9 @@ static bool gen_binary(Gen* g, const Node* expr)
     }
 }
 
+static bool gen_if_value(Gen* g, const Node* cond, const Node* then_body,
+                         const Node* else_body);
+
 /* Generates an expression and leaves its value on the data stack. False on
  * failure. */
 static bool gen_expr(Gen* g, const Node* expr)
@@ -931,6 +1107,8 @@ static bool gen_expr(Gen* g, const Node* expr)
     {
     case N_CALL:
         return gen_call(g, expr, expr->call.name, &expr->call.arg_lists, true);
+    case N_MEMBER:
+        return gen_member(g, expr, true);
     case N_BIN_OP:
         return gen_binary(g, expr);
     case N_UNARY_OP:
@@ -949,6 +1127,9 @@ static bool gen_expr(Gen* g, const Node* expr)
         return true;
     case N_INTERP:
         return gen_interp(g, expr);
+    case N_IF_EXPR:
+        return gen_if_value(g, expr->if_expr.cond, expr->if_expr.then_body,
+                            expr->if_expr.else_body);
     default:
         return unsupported(expr);
     }
@@ -965,6 +1146,10 @@ static bool gen_discard(Gen* g, const Node* expr)
     if (expr->kind == N_CALL)
     {
         return gen_call(g, expr, expr->call.name, &expr->call.arg_lists, false);
+    }
+    if (expr->kind == N_MEMBER)
+    {
+        return gen_member(g, expr, false);
     }
     if (!gen_expr(g, expr))
     {
@@ -1104,6 +1289,93 @@ static bool gen_block(Gen* g, const Node* block)
     return true;
 }
 
+static bool gen_value_body(Gen* g, const Node* body);
+
+/* Generates the last statement of a body whose value is used and leaves the
+ * value on the data stack. A last if with else gives the value of the branch
+ * taken. A return leaves the function, so it needs no value; neither does
+ * any other statement, which semantic analysis accepts only in a branch that
+ * never completes. False on failure. */
+static bool gen_value_stmt(Gen* g, const Node* stmt)
+{
+    switch (stmt->kind)
+    {
+    case N_EXPR_STMT:
+        return gen_expr(g, stmt->expr_stmt.expr);
+    case N_IF_STMT:
+        if (stmt->if_stmt.else_body != NULL)
+        {
+            return gen_if_value(g, stmt->if_stmt.cond, stmt->if_stmt.then_body,
+                                stmt->if_stmt.else_body);
+        }
+        return gen_stmt(g, stmt);
+    default:
+        return is_statement(stmt) ? gen_stmt(g, stmt) : gen_expr(g, stmt);
+    }
+}
+
+/* Generates a body whose value is used: a one-line body, or a block whose
+ * statements run in a scope of their own and whose last statement gives the
+ * value (Spec 2.3 rule 2). False on failure. */
+static bool gen_value_body(Gen* g, const Node* body)
+{
+    if (body->kind != N_BLOCK)
+    {
+        return gen_value_stmt(g, body);
+    }
+    const Node* stmt = body->block.stmts.head;
+    if (stmt == NULL)
+    {
+        return unsupported(body);
+    }
+    size_t outer = g->binding_count;
+    for (; stmt->next != NULL; stmt = stmt->next)
+    {
+        if (!gen_stmt(g, stmt))
+        {
+            return false;
+        }
+    }
+    bool ok = gen_value_stmt(g, stmt);
+    g->binding_count = outer;
+    return ok;
+}
+
+/* Generates an if whose value is used (CONTROL, Spec 5.3, p.11): an if
+ * expression, or an if with else ending a body that gives a value. The
+ * layout is that of the if statement, only each branch leaves its value on
+ * the data stack, so exactly one value is there after LABEL %if<n>_end. The
+ * branches already have the same type, semantic analysis converted an Int
+ * branch of a Double if. False on failure, or without else, which semantic
+ * analysis rejects. */
+static bool gen_if_value(Gen* g, const Node* cond, const Node* then_body,
+                         const Node* else_body)
+{
+    if (else_body == NULL)
+    {
+        return unsupported(cond);
+    }
+    unsigned n = ++g->label_count;
+    if (!gen_expr(g, cond))
+    {
+        return false;
+    }
+    emit(g, "PUSHS bool@false");
+    emit(g, "JUMPIFEQS %%if%u_else", n);
+    if (!gen_value_body(g, then_body))
+    {
+        return false;
+    }
+    emit(g, "JUMP %%if%u_end", n);
+    emit(g, "LABEL %%if%u_else", n);
+    if (!gen_value_body(g, else_body))
+    {
+        return false;
+    }
+    emit(g, "LABEL %%if%u_end", n);
+    return true;
+}
+
 /* Generates one statement of a function body. False on failure. */
 static bool gen_stmt(Gen* g, const Node* stmt)
 {
@@ -1137,39 +1409,91 @@ static bool gen_stmt(Gen* g, const Node* stmt)
     }
 }
 
-/* Emits a DEFVAR for every variable definition in stmt, nested blocks
- * included. Must number definitions in the same order as gen_stmt visits
- * them, so a statement kind that gains a nested block in gen_stmt needs the
- * same recursion here. */
-static void declare_locals(Gen* g, const Node* stmt)
+static void declare_locals(Gen* g, const Node* node);
+
+/* declare_locals for every argument of every argument list */
+static void declare_in_args(Gen* g, const List* arg_lists)
 {
-    switch (stmt->kind)
+    for (const Node* list = arg_lists->head; list != NULL; list = list->next)
+    {
+        for (const Node* arg = list->arg_list.args.head; arg != NULL;
+             arg = arg->next)
+        {
+            declare_locals(g, arg);
+        }
+    }
+}
+
+/* Emits a DEFVAR for every variable definition in node, a statement or an
+ * expression, nested blocks included - a branch of an if expression can be a
+ * block with definitions of its own (CONTROL). Must number definitions in the
+ * same order as the generator visits them: a definition before its
+ * initializer, operands left to right, condition before branches. A node
+ * kind that gains a nested block in the generator needs the same recursion
+ * here. */
+static void declare_locals(Gen* g, const Node* node)
+{
+    if (node == NULL)
+    {
+        return;
+    }
+    switch (node->kind)
     {
     case N_BLOCK:
-        for (const Node* s = stmt->block.stmts.head; s != NULL; s = s->next)
+        for (const Node* s = node->block.stmts.head; s != NULL; s = s->next)
         {
             declare_locals(g, s);
         }
         break;
     case N_VAR_DEF:
     {
-        Binding b = {stmt->var_def.name, ++g->var_count, false};
+        Binding b = {node->var_def.name, ++g->var_count, false};
         fputs("DEFVAR ", g->out);
         put_var(g, &b);
         fputc('\n', g->out);
+        declare_locals(g, node->var_def.init);
         break;
     }
+    case N_ASSIGN:
+        declare_locals(g, node->assign.value);
+        break;
+    case N_EXPR_STMT:
+        declare_locals(g, node->expr_stmt.expr);
+        break;
+    case N_RETURN_STMT:
+        declare_locals(g, node->return_stmt.value);
+        break;
     case N_IF_STMT:
-        /* Same order as gen_if: then, else */
-        declare_locals(g, stmt->if_stmt.then_body);
-        if (stmt->if_stmt.else_body != NULL)
-        {
-            declare_locals(g, stmt->if_stmt.else_body);
-        }
+        declare_locals(g, node->if_stmt.cond);
+        declare_locals(g, node->if_stmt.then_body);
+        declare_locals(g, node->if_stmt.else_body);
+        break;
+    case N_IF_EXPR:
+        declare_locals(g, node->if_expr.cond);
+        declare_locals(g, node->if_expr.then_body);
+        declare_locals(g, node->if_expr.else_body);
         break;
     case N_WHILE_STMT:
         /* The body's locals are declared once, here, never inside the loop */
-        declare_locals(g, stmt->while_stmt.body);
+        declare_locals(g, node->while_stmt.cond);
+        declare_locals(g, node->while_stmt.body);
+        break;
+    case N_BIN_OP:
+        declare_locals(g, node->bin_op.lhs);
+        declare_locals(g, node->bin_op.rhs);
+        break;
+    case N_UNARY_OP:
+        declare_locals(g, node->unary_op.operand);
+        break;
+    case N_CAST:
+        declare_locals(g, node->cast.operand);
+        break;
+    case N_CALL:
+        declare_in_args(g, &node->call.arg_lists);
+        break;
+    case N_MEMBER:
+        declare_locals(g, node->member.receiver);
+        declare_in_args(g, &node->member.arg_lists);
         break;
     default:
         break;
@@ -1202,6 +1526,11 @@ static bool gen_body(Gen* g, const Node* body)
         else if (stmt->kind == N_EXPR_STMT)
         {
             ok = gen_result(g, stmt->expr_stmt.expr);
+        }
+        else if (stmt->kind == N_IF_STMT && !g->returns_unit)
+        {
+            /* with CONTROL a last if is an expression (Spec 2.3 rule 3) */
+            ok = gen_value_stmt(g, stmt);
         }
         else if (is_statement(stmt))
         {

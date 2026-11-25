@@ -272,13 +272,13 @@ TEST_F(ParamsTest, UndefinedVariableAsArgumentIsAnInternalError) {
 TEST_F(ParamsTest, UnsupportedArgumentExpressionIsAnInternalError) {
     Output out = Generate(
         Program({Func("f", TY_UNIT, Block({}), {{Param("a", TY_INT)}}),
-                 Main("run", Block({CallStmt("f", {{New(N_MEMBER)}})}))}));
+                 Main("run", Block({CallStmt("f", {{New(N_PARAM_LIST)}})}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
 TEST_F(ParamsTest, UnsupportedDiscardedExpressionIsAnInternalError) {
     Output out =
-        Generate(Program({Main("run", Block({ExprStmt(New(N_MEMBER))}))}));
+        Generate(Program({Main("run", Block({ExprStmt(New(N_PARAM_LIST))}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 

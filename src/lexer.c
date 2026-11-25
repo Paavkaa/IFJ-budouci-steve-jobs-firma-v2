@@ -278,7 +278,10 @@ token_t lexer_next_token(void)
     if (l.line_start && l.paren_depth == 0)
     {
         int indent = l.line_indent;
-        if (indent > l.indent_stack[l.indent_depth - 1] && l.indent_depth < 64)
+        const size_t max_depth =
+            sizeof l.indent_stack / sizeof l.indent_stack[0];
+        if (indent > l.indent_stack[l.indent_depth - 1] &&
+            l.indent_depth < max_depth)
         {
             l.indent_stack[l.indent_depth++] = indent;
             token.type = TOKEN_INDENT;
@@ -484,7 +487,11 @@ void lexer_scan_identifier(lexer_t* lexer, token_t* token)
 
     if (len == 1 && word[0] == '_')
     {
-        lexer->error = LEXER_LEX_ERROR;
+        /* a lexeme of its own, using it is a syntax error (#187) */
+        token->type = TOKEN_UNDERSCORE;
+        token->attr.str = NULL;
+
+        lexer_commit(lexer);
         return;
     }
 
@@ -551,6 +558,7 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
     token->col = lexer->col;
 
     bool is_double = false;
+    bool dot_of_member = false;
     int c;
 
     if (is_digit(lexer_peek_char(lexer, 1)))
@@ -560,6 +568,11 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
             lexer->error = LEXER_LEX_ERROR;
             return;
         }
+        /* The fraction is mandatory (Spec 1.1, p.2), so a dot with a letter
+         * after it is not part of the literal: in 3.toString it belongs to
+         * the member and the literal is the Int 3 (#194) */
+        int next = lexer_peek_char(lexer, 1);
+        dot_of_member = c == '.' && is_id_start(next) && next != '_';
     }
     else
     {
@@ -567,7 +580,7 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
         assert(c == '.');
     }
 
-    if (c == '.')
+    if (c == '.' && !dot_of_member)
     {
         is_double = true;
         if (!lexer_scan_digits(lexer, &c))
@@ -1064,21 +1077,19 @@ void lexer_note_token(lexer_t* lexer, const token_t* token)
     {
         lexer->paren_depth++;
     }
-    else if (token->type == TOKEN_RPAR)
+    else if (token->type == TOKEN_RPAR && lexer->paren_depth > 0)
     {
-        /* the level a '${' opened is closed by its '}' only (#146) */
+        /* the level a '${' opened is closed by its '}' only (#146); a ')'
+         * without its '(' is still a valid lexeme, the depth stays at zero and
+         * the parser reports the syntax error 2 (#195) */
         if (lexer->interp_depth > 0 &&
             lexer->paren_depth == lexer->interp[lexer->interp_depth - 1].paren_depth)
         {
             lexer->error = LEXER_LEX_ERROR;
         }
-        else if (lexer->paren_depth > 0)
-        {
-            lexer->paren_depth--;
-        }
         else
         {
-            lexer->error = LEXER_LEX_ERROR;
+            lexer->paren_depth--;
         }
     }
 

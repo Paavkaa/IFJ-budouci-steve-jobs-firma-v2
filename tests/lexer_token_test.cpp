@@ -140,11 +140,34 @@ namespace
                   }));
     }
 
+    // A lone '_' is a token of its own, '_x' and '__' are identifiers (#187)
+    TEST_F(NextTokenTest, LoneUnderscoreIsNotAnIdentifier)
+    {
+        EXPECT_EQ(Lex("val _ = _x + __"),
+                  (std::vector<token_type_t>{
+                      TOKEN_VAL, TOKEN_UNDERSCORE, TOKEN_ASSIGN,
+                      TOKEN_ID, TOKEN_PLUS, TOKEN_ID,
+                      TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
     TEST_F(NextTokenTest, StringAndExponent)
     {
         EXPECT_EQ(Lex("\"ahoj\" 1.5e2"),
                   (std::vector<token_type_t>{
                       TOKEN_STRING_LIT, TOKEN_DOUBLE_LIT,
+                      TOKEN_NEWLINE, TOKEN_EOF
+                  }));
+    }
+
+    // Members on number literals: only a digit makes the dot a fraction (#194)
+    TEST_F(NextTokenTest, MembersOnNumberLiterals)
+    {
+        EXPECT_EQ(Lex("3.toString 1.5.floor .5.toInt"),
+                  (std::vector<token_type_t>{
+                      TOKEN_INT_LIT, TOKEN_DOT, TOKEN_ID,
+                      TOKEN_DOUBLE_LIT, TOKEN_DOT, TOKEN_ID,
+                      TOKEN_DOUBLE_LIT, TOKEN_DOT, TOKEN_ID,
                       TOKEN_NEWLINE, TOKEN_EOF
                   }));
     }

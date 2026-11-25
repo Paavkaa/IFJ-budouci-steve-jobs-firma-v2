@@ -68,7 +68,7 @@ typedef struct
      *   line_start    - a logical line has begun and its indentation has not
      *                   been compared against the stack yet */
     int line_indent;
-    int indent_stack[64];
+    int indent_stack[1024]; /* the Spec sets no limit, so a generous one */
     size_t indent_depth;
     int pending_dedent;
     bool line_start;

@@ -434,8 +434,9 @@ static Node* check_bin(Sem* s, Node* e)
 
 /*
 Member notation: first the four VALMEM members for that receiver type, then an
-extension method of the type (EXTKW), otherwise error 5 - it is a member and
-not a name, so not 3 (Spec 5.4 p.12, 5.9 p.16).
+extension method of the type (EXTKW) (Spec 5.4 p.12, 5.9 p.16). A member that
+is neither is an undefined function of that type, so error 3 (#190); wrong
+arguments of a method that exists stay 5.
 */
 static Node* check_member(Sem* s, Node* e)
 {
@@ -462,7 +463,7 @@ static Node* check_member(Sem* s, Node* e)
     SymFunc* method = func_table_lookup_method(s->funcs, recv->type, name);
     if (method == NULL)
     {
-        sem_fail(s, SEM_ERR_ARGS, e->pos, "type %s has no member %s",
+        sem_fail(s, SEM_ERR_UNDEFINED, e->pos, "type %s has no member %s",
                  sem_type_name(recv->type), name);
         return NULL;
     }
