@@ -130,4 +130,86 @@ TEST(ParserAst, ElseBindsToItsOwnIfNotTheNextSibling) {
     EXPECT_FALSE(HasElse(first->next));
 }
 
+// --- interpolated strings (INTERPOLATEDS, Spec 5.6, p.13, #146) ---
+
+// The initializer of `val s = ...`, the first statement of the body
+Node *Init(const Body &body) {
+    Node *stmt = body.statement();
+    return (stmt != nullptr && stmt->kind == N_VAR_DEF) ? stmt->var_def.init
+                                                        : nullptr;
+}
+
+TEST(ParserAst, InterpolationPartsAreTextVariablesAndExpressions) {
+    Body body("  val s = s\"a$b${c + 1} costs $$0\"\n");
+    ASSERT_EQ(body.code(), 0);
+    Node *interp = Init(body);
+    ASSERT_NE(interp, nullptr);
+    ASSERT_EQ(interp->kind, N_INTERP);
+    EXPECT_EQ(interp->pos.col, 11);
+
+    Node *part = interp->interp.parts.head;
+    ASSERT_NE(part, nullptr);
+    ASSERT_EQ(part->kind, N_STRING_LIT);
+    EXPECT_STREQ(part->string_lit.value, "a");
+
+    part = part->next;
+    ASSERT_NE(part, nullptr);
+    ASSERT_EQ(part->kind, N_IDENT);
+    EXPECT_STREQ(part->ident.name, "b");
+
+    part = part->next;
+    ASSERT_NE(part, nullptr);
+    ASSERT_EQ(part->kind, N_BIN_OP);
+    EXPECT_EQ(part->bin_op.op, TOKEN_PLUS);
+
+    part = part->next;
+    ASSERT_NE(part, nullptr);
+    ASSERT_EQ(part->kind, N_STRING_LIT);
+    EXPECT_STREQ(part->string_lit.value, " costs $0");
+    EXPECT_EQ(part->next, nullptr);
+}
+
+TEST(ParserAst, EmptyInterpolationHasNoParts) {
+    Body body("  val s = s\"\"\n");
+    ASSERT_EQ(body.code(), 0);
+    Node *interp = Init(body);
+    ASSERT_NE(interp, nullptr);
+    ASSERT_EQ(interp->kind, N_INTERP);
+    EXPECT_EQ(interp->interp.parts.head, nullptr);
+}
+
+// A call with a string argument and a nested interpolation inside ${...}
+TEST(ParserAst, InterpolationExpressionsKeepTheirOwnStructure) {
+    Body body("  val s = s\"${f(\"abc\")}${s\"$x\"}\"\n");
+    ASSERT_EQ(body.code(), 0);
+    Node *interp = Init(body);
+    ASSERT_NE(interp, nullptr);
+    ASSERT_EQ(interp->kind, N_INTERP);
+
+    Node *call = interp->interp.parts.head;
+    ASSERT_NE(call, nullptr);
+    ASSERT_EQ(call->kind, N_CALL);
+    EXPECT_STREQ(call->call.name, "f");
+
+    Node *nested = call->next;
+    ASSERT_NE(nested, nullptr);
+    ASSERT_EQ(nested->kind, N_INTERP);
+    ASSERT_NE(nested->interp.parts.head, nullptr);
+    EXPECT_EQ(nested->interp.parts.head->kind, N_IDENT);
+    EXPECT_EQ(nested->next, nullptr);
+}
+
+// The whole s"..." is one operand of the surrounding expression
+TEST(ParserAst, InterpolationIsAnOperand) {
+    Body body("  val s = s\"a\" + \"b\"\n");
+    ASSERT_EQ(body.code(), 0);
+    Node *sum = Init(body);
+    ASSERT_NE(sum, nullptr);
+    ASSERT_EQ(sum->kind, N_BIN_OP);
+    ASSERT_NE(sum->bin_op.lhs, nullptr);
+    EXPECT_EQ(sum->bin_op.lhs->kind, N_INTERP);
+    ASSERT_NE(sum->bin_op.rhs, nullptr);
+    EXPECT_EQ(sum->bin_op.rhs->kind, N_STRING_LIT);
+}
+
 }  // namespace

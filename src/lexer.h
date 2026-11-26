@@ -92,11 +92,25 @@ typedef enum
     TOKEN_SEMICOLON, /* statement separator */
     TOKEN_DOT, /* punctuation only; "1.5" is one literal */
     TOKEN_LEFT_ARROW, /* CONTROL only */
+    /* a lone '_' (Spec 1.1, p.2): not an identifier but reserved for the
+     * extensions, so no payload and no rule of the parser takes it (#187);
+     * "_x" and "__" stay TOKEN_ID */
+    TOKEN_UNDERSCORE,
 
     /* annotation */
     /* one token; beware: nothing between '@' and "main",
      * no identifier char after it ("@mains" -> error 1) */
     TOKEN_AT_MAIN,
+
+    /* interpolated strings (INTERPOLATEDS, Spec 5.6, p.13, #146), no payload:
+     *   INTERP_BEGIN (TEXT | $id | EXPR_BEGIN expr EXPR_END)* INTERP_END
+     * TEXT is TOKEN_STRING_LIT, already decoded ("$$" -> '$'), never empty;
+     * $id is TOKEN_ID at the position of the name; expr is ordinary tokens.
+     * beware: nested strings and interpolations may occur inside expr */
+    TOKEN_INTERP_BEGIN,      /* s" or s""" */
+    TOKEN_INTERP_EXPR_BEGIN, /* ${ */
+    TOKEN_INTERP_EXPR_END,   /* } */
+    TOKEN_INTERP_END,        /* " or """ */
 
     /* structural tokens */
     /* beware: produced even without a trailing LF, after closing DEDENTs */
