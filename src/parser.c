@@ -414,6 +414,24 @@ static Node* parse_expr_branch_body(Parser* p)
 }
 
 /*
+Checks what follows a 'then' or 'else' on header_line. Inside parentheses the
+lexer turns a line end into a blank, so a branch that goes on on a later line
+without a TOKEN_NEWLINE is a block opened inside parentheses, which is a syntax
+error 2 (Specifikace 1.2). Outside parentheses such a token always comes after
+a TOKEN_NEWLINE, so the check never rejects a valid program there.
+*/
+static bool branch_starts_on_header_line(Parser* p, int header_line)
+{
+    token_t next = parser_peek(p, 0);
+    if (next.type != TOKEN_NEWLINE && next.line != header_line)
+    {
+        parser_set_error(p, 2);
+        return false;
+    }
+    return true;
+}
+
+/*
 Rules 60-66 and structural if-expression delegation:
 Shared parser for 'if <expr> then <branch_body> <else_part>'.
  expr_context == true  - the if is an operand of an expression: N_IF_EXPR,
@@ -433,7 +451,10 @@ static Node* parse_if_construct(Parser* p, bool expr_context)
     if (cond == NULL)
         return NULL;
 
-    if (!parser_expect(p, TOKEN_THEN, NULL))
+    token_t then_tok;
+    if (!parser_expect(p, TOKEN_THEN, &then_tok))
+        return NULL;
+    if (!branch_starts_on_header_line(p, then_tok.line))
         return NULL;
 
     Node* then_body =
@@ -442,6 +463,7 @@ static Node* parse_if_construct(Parser* p, bool expr_context)
         return NULL;
 
     bool has_else = false;
+    token_t else_tok;
 
     if (parser_peek(p, 0).type == TOKEN_ELSE)
     {
@@ -450,7 +472,7 @@ static Node* parse_if_construct(Parser* p, bool expr_context)
             parser_set_error(p, 2);
             return NULL;
         }
-        parser_consume(p);
+        else_tok = parser_consume(p);
         has_else = true;
     }
     else if (parser_peek(p, 0).type == TOKEN_NEWLINE &&
@@ -463,13 +485,16 @@ static Node* parse_if_construct(Parser* p, bool expr_context)
             parser_set_error(p, 2);
             return NULL;
         }
-        parser_consume(p); /* consumes TOKEN_ELSE */
+        else_tok = parser_consume(p); /* consumes TOKEN_ELSE */
         has_else = true;
     }
 
     Node* else_body = NULL;
     if (has_else)
     {
+        if (!branch_starts_on_header_line(p, else_tok.line))
+            return NULL;
+
         if (parser_peek(p, 0).type == TOKEN_IF)
         {
             /* Rule 66 priority: else if continues the conditional chain */
