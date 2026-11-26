@@ -1,4 +1,4 @@
-// Tests for readLine, readInt and readDouble (#62).
+// Tests for readLine, readInt and readDouble (#62) and readBoolean (#172).
 #include "codegen_test_util.h"
 
 using namespace cg;
@@ -52,6 +52,24 @@ TEST_F(ReadTest, ReadDoubleReturnsZeroForUnusableInput)
         (Lines{"CREATEFRAME", "DEFVAR TF@%r", "READ TF@%r float",
                "JUMPIFNEQ %read1_end TF@%r nil@nil", "MOVE TF@%r float@0x0p+0",
                "LABEL %read1_end", "PUSHS TF@%r"}));
+}
+
+TEST_F(ReadTest, ReadBooleanReturnsFalseForUnusableInput)
+{
+    // READ gives nil for anything but "true"/"false" and at EOF (BOOLTHEN)
+    EXPECT_EQ(
+        Eval(Call("readBoolean")),
+        (Lines{"CREATEFRAME", "DEFVAR TF@%r", "READ TF@%r bool",
+               "JUMPIFNEQ %read1_end TF@%r nil@nil", "MOVE TF@%r bool@false",
+               "LABEL %read1_end", "PUSHS TF@%r"}));
+}
+
+TEST_F(ReadTest, ReadBooleanWithAnArgumentIsAnInternalError)
+{
+    // semantic analysis rejects it (error 5), so it never gets here
+    Output out = Generate(Program(
+        {Main("run", Block({Var("r", Call("readBoolean", {{Int(1)}}))}))}));
+    EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
 TEST_F(ReadTest, UnusedResultIsReadButNotPushed)

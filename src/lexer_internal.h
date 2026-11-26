@@ -13,6 +13,24 @@ typedef enum
     LEXER_LEX_ERROR
 } lexer_error_t;
 
+/* Open interpolated strings nested in each other's ${...}; more is error 99 */
+#define LEXER_INTERP_MAX 32
+
+/* One open interpolated string (INTERPOLATEDS, Spec 5.6, p.13, #146)
+ *   multiline   - s"""...""": raw text, LF allowed, closed by """
+ *   in_expr     - inside ${...}: ordinary tokens until the closing '}'
+ *   expr_tokens - a token was produced in this ${...}; "${}" is error 1
+ *   paren_depth - lexer paren_depth inside this ${...}, including the level
+ *                 the '${' itself opened; ')' or '}' at another depth is
+ *                 unbalanced */
+typedef struct
+{
+    bool multiline;
+    bool in_expr;
+    bool expr_tokens;
+    size_t paren_depth;
+} lexer_interp_t;
+
 /* Invariants - hold before and after every reader operation:
  *   0 <= pos <= len <= cap
  *   buf[0]    = first character of the lexeme being scanned
@@ -50,10 +68,17 @@ typedef struct
      *   line_start    - a logical line has begun and its indentation has not
      *                   been compared against the stack yet */
     int line_indent;
-    int indent_stack[64];
+    int indent_stack[1024]; /* the Spec sets no limit, so a generous one */
     size_t indent_depth;
     int pending_dedent;
     bool line_start;
+    /* Interpolated strings (#146). The innermost open one decides how the
+     * input is read: its text goes through lexer_scan_interp_text, its
+     * ${...} through the ordinary scanners.
+     *   interp       - open interpolated strings, innermost last
+     *   interp_depth - entries in use */
+    lexer_interp_t interp[LEXER_INTERP_MAX];
+    size_t interp_depth;
 } lexer_t;
 
 typedef enum
@@ -103,6 +128,14 @@ void lexer_scan_number(lexer_t* lexer, token_t* token);
 int lexer_escape_value(int c);
 
 void lexer_scan_string(lexer_t* lexer, token_t* token);
+
+/* s" or s""" at the current position: TOKEN_INTERP_BEGIN, opens a frame */
+void lexer_scan_interp_begin(lexer_t* lexer, token_t* token);
+
+/* Next token of the text of the innermost interpolated string: a chunk of
+ * text (TOKEN_STRING_LIT, decoded, "$$" as '$'), $id (TOKEN_ID), '${'
+ * (TOKEN_INTERP_EXPR_BEGIN) or the closing quotes (TOKEN_INTERP_END) */
+void lexer_scan_interp_text(lexer_t* lexer, token_t* token);
 
 bool lexer_scan_operator(lexer_t* lexer, token_t* token);
 

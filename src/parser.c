@@ -282,6 +282,16 @@ static Type parse_type(Parser* p)
     if (p->code != 0)
         return TY_UNKNOWN;
 
+    if (tok.type == TOKEN_ID)
+    {
+        /* a name is no type of IFJ26, so the type is undefined, error 3
+           (Spec 6, p.17); parse_program reports it at the end (#197) */
+        if (p->undefined_type.line == 0)
+            p->undefined_type = (Pos){tok.line, tok.col};
+        token_t name = parser_consume(p);
+        parser_free_token_payload(&name);
+        return TY_UNKNOWN;
+    }
     if (!is_type_token(tok.type))
     {
         parser_set_error(p, 2);
@@ -404,6 +414,24 @@ static Node* parse_expr_branch_body(Parser* p)
 }
 
 /*
+Checks what follows a 'then' or 'else' on header_line. Inside parentheses the
+lexer turns a line end into a blank, so a branch that goes on on a later line
+without a TOKEN_NEWLINE is a block opened inside parentheses, which is a syntax
+error 2 (Specifikace 1.2). Outside parentheses such a token always comes after
+a TOKEN_NEWLINE, so the check never rejects a valid program there.
+*/
+static bool branch_starts_on_header_line(Parser* p, int header_line)
+{
+    token_t next = parser_peek(p, 0);
+    if (next.type != TOKEN_NEWLINE && next.line != header_line)
+    {
+        parser_set_error(p, 2);
+        return false;
+    }
+    return true;
+}
+
+/*
 Rules 60-66 and structural if-expression delegation:
 Shared parser for 'if <expr> then <branch_body> <else_part>'.
  expr_context == true  - the if is an operand of an expression: N_IF_EXPR,
@@ -423,7 +451,10 @@ static Node* parse_if_construct(Parser* p, bool expr_context)
     if (cond == NULL)
         return NULL;
 
-    if (!parser_expect(p, TOKEN_THEN, NULL))
+    token_t then_tok;
+    if (!parser_expect(p, TOKEN_THEN, &then_tok))
+        return NULL;
+    if (!branch_starts_on_header_line(p, then_tok.line))
         return NULL;
 
     Node* then_body =
@@ -432,6 +463,7 @@ static Node* parse_if_construct(Parser* p, bool expr_context)
         return NULL;
 
     bool has_else = false;
+    token_t else_tok;
 
     if (parser_peek(p, 0).type == TOKEN_ELSE)
     {
@@ -440,7 +472,7 @@ static Node* parse_if_construct(Parser* p, bool expr_context)
             parser_set_error(p, 2);
             return NULL;
         }
-        parser_consume(p);
+        else_tok = parser_consume(p);
         has_else = true;
     }
     else if (parser_peek(p, 0).type == TOKEN_NEWLINE &&
@@ -453,13 +485,16 @@ static Node* parse_if_construct(Parser* p, bool expr_context)
             parser_set_error(p, 2);
             return NULL;
         }
-        parser_consume(p); /* consumes TOKEN_ELSE */
+        else_tok = parser_consume(p); /* consumes TOKEN_ELSE */
         has_else = true;
     }
 
     Node* else_body = NULL;
     if (has_else)
     {
+        if (!branch_starts_on_header_line(p, else_tok.line))
+            return NULL;
+
         if (parser_peek(p, 0).type == TOKEN_IF)
         {
             /* Rule 66 priority: else if continues the conditional chain */
@@ -957,7 +992,10 @@ static bool parse_func_signature_and_body(Parser* p, const char** out_name,
         *out_body = parser_parse_expr(p, body_ctx);
         if (*out_body == NULL)
             return false;
-        if (!parser_expect(p, TOKEN_NEWLINE, NULL))
+        /* Rule 34: an expression that ended in a block (an if-expression)
+           already consumed its DEDENT, and no NEWLINE comes after a DEDENT */
+        if (!p->last_consumed_dedent &&
+            !parser_expect(p, TOKEN_NEWLINE, NULL))
             return false;
     }
 
@@ -1143,6 +1181,12 @@ int parser_parse(Node** out)
 
     Node* prog = parse_program(&p);
     int code = p.code != 0 ? p.code : (prog == NULL ? 2 : 0);
+    if (code == 0 && p.undefined_type.line != 0)
+    {
+        fprintf(stderr, "semantic error 3 at line %d, col %d: undefined type\n",
+                p.undefined_type.line, p.undefined_type.col);
+        code = 3;
+    }
 
     parser_cleanup(&p);
     if (code != 0)

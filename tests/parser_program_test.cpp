@@ -69,10 +69,28 @@ TEST(ParserProgram, RejectsExtraPrologSegments) {
     ExpectCode("import ifj26.x\n", 2);
 }
 
+// A lone '_' is a lexeme but not an identifier (Spec 1.1, p.2), so every use
+// of it is a syntax error - the three ERR_SYN programs of the trial (#187)
+TEST(ParserProgram, RejectsALoneUnderscore) {
+    ExpectCode("import ifj26._\n", 2);
+    ExpectCode(InFunc("  val _ = 1\n"), 2);
+    ExpectCode(InFunc("  var x = 1\n  _ = 3\n"), 2);
+}
+
+TEST(ParserProgram, AcceptsIdentifiersStartingWithUnderscore) {
+    ExpectCode(InFunc("  val _x = 1\n  val __ = _x\n  val a_b = __\n"), 0);
+}
+
 // Rule 4: <after_prolog> -> TOKEN_EOF, so a prolog alone is a valid program
 TEST(ParserProgram, AcceptsPrologOnly) {
     ExpectCode("import ifj26.*", 0);
     ExpectCode("import ifj26.*\n", 0);
+}
+
+// A ')' without its '(' is a syntax error, not a lexical one (#195)
+TEST(ParserProgram, RejectsAStrayClosingParen) {
+    ExpectCode(InFunc("  val x = (1 + 2))\n"), 2);
+    ExpectCode(InFunc("  )\n"), 2);
 }
 
 TEST(ParserProgram, RejectsMissingProlog) {
@@ -138,9 +156,16 @@ TEST(ParserProgram, AcceptsEveryTypeKeyword) {
                0);
 }
 
-TEST(ParserProgram, RejectsAnUnknownTypeName) {
-    ExpectCode("import ifj26.*\ndef f(a: Foo) = a\n", 2);
-    ExpectCode("import ifj26.*\ndef f(): Foo = 1\n", 2);
+// A name in place of a type is an undefined type, a semantic error 3 that
+// the parser reports only once the whole program is syntactically fine (#197)
+TEST(ParserProgram, ReportsAnUnknownTypeNameAsThree) {
+    ExpectCode("import ifj26.*\ndef f(a: Foo) = a\n", 3);
+    ExpectCode("import ifj26.*\ndef f(): Foo = 1\n", 3);
+    ExpectCode(InFunc("  val x: Integer = 1\n"), 3);
+}
+
+TEST(ParserProgram, PrefersASyntaxErrorToAnUnknownTypeName) {
+    ExpectCode("import ifj26.*\ndef f(a: Foo): Int = 1\nval\n", 2);
 }
 
 // rules 33-35: <body>, <body_rest>
@@ -152,6 +177,24 @@ TEST(ParserProgram, AcceptsInlineAndBlockBodies) {
 
 TEST(ParserProgram, AcceptsABodyThatEndsAtEndOfInput) {
     ExpectCode("import ifj26.*\ndef f(): Int = 1", 0);
+}
+
+// Specifikace 5.3: the body can be an if-expression whose branch is a block,
+// then the body ends in a DEDENT and no NEWLINE follows it.
+TEST(ParserProgram, AcceptsABodyEndedByAnIfExpressionBlock) {
+    ExpectCode("import ifj26.*\ndef f(x: Int): Int = if x < 0 then\n  0 - x\n"
+               "else\n  x\ndef g(): Int = 1\n",
+               0);
+    ExpectCode("import ifj26.*\ndef f(x: Int): Int = if x < 0 then\n  0 - x\n"
+               "else\n  x\n",
+               0);
+    ExpectCode("import ifj26.*\ndef f(x: Int): Int = if x < 0 then 0 - x else\n"
+               "  x\n@main def main(): Unit =\n  print(f(1))\n",
+               0);
+}
+
+TEST(ParserProgram, RejectsTwoInlineBodiesOnOneLine) {
+    ExpectCode("import ifj26.*\ndef f(): Int = 1 def g(): Int = 2\n", 2);
 }
 
 // rule 36: <block>
@@ -254,6 +297,19 @@ TEST(ParserProgram, RejectsElseIndentedDeeperThanItsIf) {
     ExpectCode(InFunc("  if 1 < 2 then\n    1\n    else\n      2\n"), 2);
 }
 
+// Specifikace 1.2: a block cannot start inside parentheses, so a branch body
+// there has to stay on the line of its 'then' or 'else'.
+TEST(ParserProgram, RejectsABranchBlockInsideParentheses) {
+    ExpectCode(InFunc("  val x = (if 1 < 2 then\n      1\n    else\n      2)\n"), 2);
+    ExpectCode(InFunc("  val x = (if 1 < 2 then 1 else\n      2)\n"), 2);
+    ExpectCode(InFunc("  val x = (if 1 < 2 then 1 else\n      if 1 < 3 then 2 else 3)\n"), 2);
+}
+
+TEST(ParserProgram, AcceptsAnIfInsideParenthesesWithElseOnTheNextLine) {
+    ExpectCode(InFunc("  val x = (if 1 < 2 then 1 else 2)\n"), 0);
+    ExpectCode(InFunc("  val x = (if 1 < 2 then 1\n      else 2)\n"), 0);
+}
+
 TEST(ParserProgram, AcceptsElseIfChains) {
     ExpectCode(InFunc("  if 1 < 2 then 1\n  else if 1 < 3 then 2\n  else 3\n"), 0);
     // BOOLTHEN makes the final else optional in statement position
@@ -339,6 +395,30 @@ TEST(ParserProgram, AcceptsABlockBodiedExtensionMethod) {
 TEST(ParserProgram, RejectsMalformedExtensions) {
     ExpectCode("import ifj26.*\nextension (v: Int)\n", 2);
     ExpectCode("import ifj26.*\nextension v: Int\n  def a: Int = v\n", 2);
+}
+
+// interpolated strings (INTERPOLATEDS, Spec 5.6, p.13, #146)
+TEST(ParserProgram, AcceptsInterpolatedStringsWhereverAnExpressionGoes) {
+    ExpectCode(InFunc("  val s = s\"$a${b + 1} costs $$0\"\n"), 0);
+    ExpectCode(InFunc("  print(s\"x=$x\")\n"), 0);
+    ExpectCode(InFunc("  if s\"$a\" == \"\" then\n    1\n  else\n    2\n"), 0);
+    ExpectCode(InFunc("  val s = s\"a\" + s\"\"\"b\n$c\"\"\"\n"), 0);
+    ExpectCode(InFunc("  val s = s\"${f(\"abc\", s\"$x\")}\"\n"), 0);
+}
+
+// The lexer accepts the boundary, the expression inside it is the parser's
+TEST(ParserProgram, RejectsAMalformedExpressionInsideAnInterpolation) {
+    ExpectCode(InFunc("  val s = s\"${a +}\"\n"), 2);
+    ExpectCode(InFunc("  val s = s\"${a b}\"\n"), 2);
+    ExpectCode(InFunc("  val s = s\"${a, b}\"\n"), 2);
+    ExpectCode(InFunc("  val s = s\"${val}\"\n"), 2);
+}
+
+// Malformed boundaries are lexical errors and stay so through the parser
+TEST(ParserProgram, MalformedInterpolationIsLexicalError) {
+    ExpectCode(InFunc("  val s = s\"$\"\n"), 1);
+    ExpectCode(InFunc("  val s = s\"${}\"\n"), 1);
+    ExpectCode(InFunc("  val s = s\"${a\n"), 1);
 }
 
 }  // namespace

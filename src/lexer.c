@@ -99,6 +99,8 @@ void lexer_state_init(lexer_t* lexer, FILE* file)
     lexer->indent_depth = 1;
     lexer->pending_dedent = 0;
     lexer->line_start = true;
+
+    lexer->interp_depth = 0;
 }
 
 void lexer_state_cleanup(lexer_t* lexer)
@@ -120,6 +122,7 @@ void lexer_state_cleanup(lexer_t* lexer)
     lexer->indent_depth = 1;
     lexer->pending_dedent = 0;
     lexer->line_start = true;
+    lexer->interp_depth = 0;
 }
 
 void lexer_init(FILE* file)
@@ -189,6 +192,18 @@ token_t lexer_next_token(void)
         return token;
     }
 
+    /* The text of an interpolated string is not made of tokens: blanks,
+     * comments, line ends and indentation mean nothing there (#146) */
+    if (l.interp_depth > 0 && !l.interp[l.interp_depth - 1].in_expr)
+    {
+        lexer_scan_interp_text(&l, &token);
+        if (l.error == LEXER_NO_ERROR)
+        {
+            lexer_note_token(&l, &token);
+        }
+        return token;
+    }
+
     do
     {
         skip_blanks(&l);
@@ -236,6 +251,13 @@ token_t lexer_next_token(void)
     int c = lexer_peek_char(&l, 1);
     if (c == EOF)
     {
+        if (l.interp_depth > 0)
+        {
+            /* the input ended inside ${...} of an interpolated string */
+            l.error = LEXER_LEX_ERROR;
+            return token;
+        }
+
         if (l.paren_depth == 0 && l.line_has_token)
         {
             l.line_has_token = false;
@@ -256,7 +278,10 @@ token_t lexer_next_token(void)
     if (l.line_start && l.paren_depth == 0)
     {
         int indent = l.line_indent;
-        if (indent > l.indent_stack[l.indent_depth - 1] && l.indent_depth < 64)
+        const size_t max_depth =
+            sizeof l.indent_stack / sizeof l.indent_stack[0];
+        if (indent > l.indent_stack[l.indent_depth - 1] &&
+            l.indent_depth < max_depth)
         {
             l.indent_stack[l.indent_depth++] = indent;
             token.type = TOKEN_INDENT;
@@ -288,7 +313,36 @@ token_t lexer_next_token(void)
         l.line_start = false;
     }
 
-    if (is_id_start(c))
+    if (l.interp_depth > 0)
+    {
+        /* inside ${...}: the innermost frame is in_expr, the text was
+         * handled above */
+        lexer_interp_t* top = &l.interp[l.interp_depth - 1];
+        if (c == '}')
+        {
+            /* "${}" and a '(' left open inside are malformed */
+            if (!top->expr_tokens || l.paren_depth != top->paren_depth)
+            {
+                l.error = LEXER_LEX_ERROR;
+                return token;
+            }
+            lexer_read_char(&l);
+            lexer_commit(&l);
+            top->in_expr = false;
+            l.paren_depth--;
+            token.type = TOKEN_INTERP_EXPR_END;
+            token.attr.str = NULL;
+            lexer_note_token(&l, &token);
+            return token;
+        }
+        top->expr_tokens = true;
+    }
+
+    if (c == 's' && lexer_peek_char(&l, 2) == '"')
+    {
+        lexer_scan_interp_begin(&l, &token);
+    }
+    else if (is_id_start(c))
     {
         lexer_scan_identifier(&l, &token);
     }
@@ -433,7 +487,11 @@ void lexer_scan_identifier(lexer_t* lexer, token_t* token)
 
     if (len == 1 && word[0] == '_')
     {
-        lexer->error = LEXER_LEX_ERROR;
+        /* a lexeme of its own, using it is a syntax error (#187) */
+        token->type = TOKEN_UNDERSCORE;
+        token->attr.str = NULL;
+
+        lexer_commit(lexer);
         return;
     }
 
@@ -500,6 +558,7 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
     token->col = lexer->col;
 
     bool is_double = false;
+    bool dot_of_member = false;
     int c;
 
     if (is_digit(lexer_peek_char(lexer, 1)))
@@ -509,6 +568,11 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
             lexer->error = LEXER_LEX_ERROR;
             return;
         }
+        /* The fraction is mandatory (Spec 1.1, p.2), so a dot with a letter
+         * after it is not part of the literal: in 3.toString it belongs to
+         * the member and the literal is the Int 3 (#194) */
+        int next = lexer_peek_char(lexer, 1);
+        dot_of_member = c == '.' && is_id_start(next) && next != '_';
     }
     else
     {
@@ -516,7 +580,7 @@ void lexer_scan_number(lexer_t* lexer, token_t* token)
         assert(c == '.');
     }
 
-    if (c == '.')
+    if (c == '.' && !dot_of_member)
     {
         is_double = true;
         if (!lexer_scan_digits(lexer, &c))
@@ -683,6 +747,173 @@ void lexer_scan_string(lexer_t* lexer, token_t* token)
     lexer_commit(lexer);
 }
 
+/* decode() for the text of an interpolated string, where "$$" is one '$'.
+ * The scanner let a '$' through only as a pair. */
+static char* decode_interp(const char* body, size_t length, bool multiline)
+{
+    char* out = malloc(length + 1); /* decoding only ever shrinks */
+    if (out == NULL) return NULL;
+
+    size_t n = 0;
+    for (size_t i = 0; i < length; i++)
+    {
+        if (!multiline && body[i] == '\\')
+        {
+            assert(lexer_escape_value(body[i + 1]) != EOF);
+            out[n++] = (char)lexer_escape_value(body[++i]);
+        }
+        else if (body[i] == '$')
+        {
+            assert(body[i + 1] == '$');
+            out[n++] = body[i++];
+        }
+        else
+        {
+            out[n++] = body[i];
+        }
+    }
+    out[n] = '\0';
+    return out;
+}
+
+/* Reads the text up to the closing quotes or a '$' that is not "$$", which
+ * stay unread. False for text that cannot be in the string: the end of the
+ * input, a LF or a bad escape in s"..." (error 1). */
+static bool scan_interp_chunk(lexer_t* lexer, bool multiline)
+{
+    for (;;)
+    {
+        int c = lexer_peek_char(lexer, 1);
+        if (c == EOF) return false;
+        if (c == '"' && (!multiline || (lexer_peek_char(lexer, 2) == '"' &&
+                                        lexer_peek_char(lexer, 3) == '"')))
+        {
+            return true;
+        }
+        if (c == '$')
+        {
+            if (lexer_peek_char(lexer, 2) != '$') return true;
+            lexer_read_char(lexer);
+            lexer_read_char(lexer);
+            continue;
+        }
+        if (!multiline && c == '\n') return false;
+
+        lexer_read_char(lexer);
+        if (!multiline && c == '\\' &&
+            lexer_escape_value(lexer_read_char(lexer)) == EOF)
+        {
+            return false;
+        }
+    }
+}
+
+void lexer_scan_interp_begin(lexer_t* lexer, token_t* token)
+{
+    assert(lexer->pos == 0);
+    assert(lexer->error == LEXER_NO_ERROR);
+    assert(lexer_peek_char(lexer, 1) == 's' && lexer_peek_char(lexer, 2) == '"');
+
+    token->line = lexer->line;
+    token->col = lexer->col;
+
+    if (lexer->interp_depth == LEXER_INTERP_MAX)
+    {
+        lexer->error = LEXER_ALLOC_ERROR;
+        return;
+    }
+
+    /* the same rule as lexer_scan_string: three quotes open a multiline
+     * string, so s"""" is s""" followed by text */
+    bool multiline = lexer_peek_char(lexer, 3) == '"' && lexer_peek_char(lexer, 4) == '"';
+    size_t length = multiline ? 4 : 2;
+    for (size_t i = 0; i < length; i++)
+    {
+        lexer_read_char(lexer);
+    }
+
+    lexer->interp[lexer->interp_depth++] = (lexer_interp_t){.multiline = multiline};
+    token->type = TOKEN_INTERP_BEGIN;
+    token->attr.str = NULL;
+    lexer_commit(lexer);
+}
+
+void lexer_scan_interp_text(lexer_t* lexer, token_t* token)
+{
+    assert(lexer->pos == 0);
+    assert(lexer->error == LEXER_NO_ERROR);
+    assert(lexer->interp_depth > 0);
+
+    lexer_interp_t* top = &lexer->interp[lexer->interp_depth - 1];
+    token->line = lexer->line;
+    token->col = lexer->col;
+    token->attr.str = NULL;
+
+    if (!scan_interp_chunk(lexer, top->multiline))
+    {
+        if (lexer->error == LEXER_NO_ERROR) lexer->error = LEXER_LEX_ERROR;
+        return;
+    }
+
+    if (lexer->pos > 0)
+    {
+        size_t len;
+        const char* text = lexer_lexeme(lexer, &len);
+        char* value = decode_interp(text, len, top->multiline);
+        if (value == NULL)
+        {
+            lexer->error = LEXER_ALLOC_ERROR;
+            return;
+        }
+        token->type = TOKEN_STRING_LIT;
+        token->attr.str = value;
+        lexer_commit(lexer);
+        return;
+    }
+
+    if (lexer_peek_char(lexer, 1) == '"')
+    {
+        size_t length = top->multiline ? 3 : 1;
+        for (size_t i = 0; i < length; i++)
+        {
+            lexer_read_char(lexer);
+        }
+        lexer_commit(lexer);
+        lexer->interp_depth--;
+        token->type = TOKEN_INTERP_END;
+        return;
+    }
+
+    /* a '$' that is not "$$": ${ or $id, anything else is malformed */
+    int next = lexer_peek_char(lexer, 2);
+    if (next == '{')
+    {
+        lexer_read_char(lexer);
+        lexer_read_char(lexer);
+        lexer_commit(lexer);
+        lexer->paren_depth++;
+        top->in_expr = true;
+        top->expr_tokens = false;
+        top->paren_depth = lexer->paren_depth;
+        token->type = TOKEN_INTERP_EXPR_BEGIN;
+        return;
+    }
+    if (!is_id_start(next))
+    {
+        lexer->error = LEXER_LEX_ERROR;
+        return;
+    }
+
+    lexer_read_char(lexer);
+    lexer_commit(lexer); /* the '$', the token starts at the name */
+    lexer_scan_identifier(lexer, token);
+    if (lexer->error == LEXER_NO_ERROR && token->type != TOKEN_ID)
+    {
+        /* $if or $true: a keyword or a literal is not a variable */
+        lexer->error = LEXER_LEX_ERROR;
+    }
+}
+
 static bool scan_at_main(lexer_t* lexer, token_t* token)
 {
     static const char annotation[] = "@main";
@@ -846,15 +1077,19 @@ void lexer_note_token(lexer_t* lexer, const token_t* token)
     {
         lexer->paren_depth++;
     }
-    else if (token->type == TOKEN_RPAR)
+    else if (token->type == TOKEN_RPAR && lexer->paren_depth > 0)
     {
-        if (lexer->paren_depth > 0)
+        /* the level a '${' opened is closed by its '}' only (#146); a ')'
+         * without its '(' is still a valid lexeme, the depth stays at zero and
+         * the parser reports the syntax error 2 (#195) */
+        if (lexer->interp_depth > 0 &&
+            lexer->paren_depth == lexer->interp[lexer->interp_depth - 1].paren_depth)
         {
-            lexer->paren_depth--;
+            lexer->error = LEXER_LEX_ERROR;
         }
         else
         {
-            lexer->error = LEXER_LEX_ERROR;
+            lexer->paren_depth--;
         }
     }
 
