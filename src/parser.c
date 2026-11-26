@@ -992,7 +992,10 @@ static bool parse_func_signature_and_body(Parser* p, const char** out_name,
         *out_body = parser_parse_expr(p, body_ctx);
         if (*out_body == NULL)
             return false;
-        if (!parser_expect(p, TOKEN_NEWLINE, NULL))
+        /* Rule 34: an expression that ended in a block (an if-expression)
+           already consumed its DEDENT, and no NEWLINE comes after a DEDENT */
+        if (!p->last_consumed_dedent &&
+            !parser_expect(p, TOKEN_NEWLINE, NULL))
             return false;
     }
 
