@@ -28,12 +28,10 @@ voláním \id{lexer_next_token()} bere tokeny a drží náhled až na 4~tokeny
 dopředu. Pro oba parsery je používán jeden lexer, parser výrazů čte tokeny přes
 stav LL parseru.
 
-% Odstavec o strukturách na rozhraních doplní Adam Pytlík.
-\begin{osnova}[Adam Pytlík, doplní odstavec za řízení běhu]
-  \item \rozsah{2–3 věty} struktury na rozhraních (\id{\textbackslash id\{\}}
-    názvy typů): token, AST (kde je alokovaný, kdo ho uvolňuje), co do AST
-    doplní sémantika
-\end{osnova}
+Z~tokenů parser sestaví AST tvořený uzly \id{Node} alokovanými v~aréně modulu AST.
+Celou arénu hromadně uvolňuje funkce \id{ast_release_all()} po dokončení překladu v~\id{main.c},
+případně již sám parser při chybě. Sémantická analýza poté v~uzlech nahradí \id{TY_UNKNOWN}
+vyhodnocenými datovými typy \id{Type} a~doplní uzly implicitních konverzí \id{N_CAST}.
 
 Sémantika má na starost veškerou práci s~tabulkou symbolů, kromě vytvoření
 a~zrušení zásobníku rozsahů, které zajišťuje \id{main.c}. Tabulku funkcí si
