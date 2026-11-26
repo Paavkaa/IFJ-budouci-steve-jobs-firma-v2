@@ -279,6 +279,19 @@ TEST(ParserProgram, RejectsElseIndentedDeeperThanItsIf) {
     ExpectCode(InFunc("  if 1 < 2 then\n    1\n    else\n      2\n"), 2);
 }
 
+// Specifikace 1.2: a block cannot start inside parentheses, so a branch body
+// there has to stay on the line of its 'then' or 'else'.
+TEST(ParserProgram, RejectsABranchBlockInsideParentheses) {
+    ExpectCode(InFunc("  val x = (if 1 < 2 then\n      1\n    else\n      2)\n"), 2);
+    ExpectCode(InFunc("  val x = (if 1 < 2 then 1 else\n      2)\n"), 2);
+    ExpectCode(InFunc("  val x = (if 1 < 2 then 1 else\n      if 1 < 3 then 2 else 3)\n"), 2);
+}
+
+TEST(ParserProgram, AcceptsAnIfInsideParenthesesWithElseOnTheNextLine) {
+    ExpectCode(InFunc("  val x = (if 1 < 2 then 1 else 2)\n"), 0);
+    ExpectCode(InFunc("  val x = (if 1 < 2 then 1\n      else 2)\n"), 0);
+}
+
 TEST(ParserProgram, AcceptsElseIfChains) {
     ExpectCode(InFunc("  if 1 < 2 then 1\n  else if 1 < 3 then 2\n  else 3\n"), 0);
     // BOOLTHEN makes the final else optional in statement position
