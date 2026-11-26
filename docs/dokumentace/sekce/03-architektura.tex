@@ -15,12 +15,14 @@
   \item Zadání: z diagramu a textu musí být jasné vstupy, výstupy, význam
     komponent a jejich propojení
 \end{osnova}
-% \begin{figure}[ht]
-%   \centering
-%   \includegraphics[width=\linewidth]{architektura}
-%   \caption{}
-%   \label{fig:architektura}
-% \end{figure}
+% Zdroj obrazky/architektura.tex (TikZ), vkládá se 1:1, aby písmo zůstalo
+% alespoň 8 pt (OSNOVA.md)
+\begin{figure}[ht]
+  \centering
+  \includegraphics{architektura}
+  \caption{Moduly překladače a~datové toky mezi nimi}
+  \label{fig:architektura}
+\end{figure}
 
 Kroky překladu: parser (volá lexer) $\to$ sémantika $\to$ generování kódu.
 K~dalšímu kroku dojde, pokud funkce předchozího kroku vrátí 0. Parser si
