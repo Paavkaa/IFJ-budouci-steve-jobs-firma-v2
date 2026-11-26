@@ -3,14 +3,55 @@
 % Bloky osnova jsou témata k rozepsání, ne text; po rozepsání blok smazat.
 
 \section{Sémantická analýza}
-\begin{osnova}[Vojtěch Tmej, celkem cca 1/3–1/2 strany]
-  \item \rozsah{2–3 věty} průchody nad AST: co dělá který a proč jsou potřeba
-    dva
-  \item \rozsah{3–4 věty nebo malá tabulka} co se kontroluje a s jakým
-    návratovým kódem (Specifikace, „Přehled chybových návratových kódů“)
-  \item \rozsah{2–3 věty} typy: jak se určí typ výrazu, implicitní konverze
-    \id{Int} $\to$ \id{Double} (\#49) a jak se promítne do AST
-  \item \rozsah{1–2 věty} rozsahy a tabulka symbolů: kdo vlastní zásobník
-    rozsahů, kdy se symbol vkládá a kdy hledá
-  \item \rozsah{1 věta} co sémantická analýza neumí
-\end{osnova}
+\section{Sémantická analýza}
+
+% průchody nad AST
+Sémantická analýza prochází AST dvakrát, protože funkci lze volat před její
+definicí i~vzájemně rekurzivně.
+První průchod uloží signatury všech funkcí včetně rozšiřujících metod (\mbox{EXTKW})
+do tabulky funkcí a~zkontroluje, co lze rozhodnout jen z~hlaviček: jedinečnost
+jmen funkcí a~parametrů a~právě jednu funkci \texttt{@main} bez parametrů
+s~typem \texttt{Unit}.
+Před druhým průchodem se Tarjanovým algoritmem hledají cykly v~grafu volání,
+protože každá funkce v~cyklu musí mít uvedený návratový typ.
+Druhý průchod kontroluje těla funkcí a~z~nich odvozuje chybějící návratové
+typy; tělo, jehož typ už jiná funkce potřebuje, zkontroluje přednostně.
+
+% kontroly a návratové kódy
+Nedefinovaná proměnná, funkce nebo člen typu a~chybějící \texttt{@main}
+vedou na chybu~3, dvojí definice proměnné v~jednom bloku, funkce nebo
+parametru na chybu~4 a~špatný počet či typ argumentů volání nebo
+\texttt{@main} s~parametrem na chybu~5.
+Chyba~6 znamená typovou nekompatibilitu operandů, přiřazení, inicializace,
+návratové hodnoty, podmínky nebo meze rozsahu, neodvoditelný typ, funkci
+v~cyklu volání bez návratového typu nebo \texttt{@main} s~jiným typem než
+\texttt{Unit}.
+Zápis do \texttt{val}, parametru nebo řídicí proměnné \texttt{for} je
+chyba~7; holé \texttt{return} jinde než ve funkci s~explicitním typem
+\texttt{Unit} a~nulový krok rozsahu jsou chyba~10.
+Připadá-li v~úvahu více kódů, má podle specifikace přednost konkrétnější,
+tedy vyšší: \texttt{val x:\ Int = 1; x = \textquotedbl a\textquotedbl} vrátí~7
+a~\texttt{foo(\textquotedbl a\textquotedbl{} + 1)} vrátí~6, kdežto
+\texttt{foo(1.5)} pro parametr typu \texttt{Int} vrátí~5, protože jde o~samostatnou
+kategorii špatného typu argumentu, ne o~typovou chybu ve výrazu.
+
+% typy a konverze
+Typ výrazu se určuje zdola nahoru a~zapisuje se do \texttt{Node.type} každého
+uzlu výrazu; generátor kódu ho jen čte.
+Jedinou implicitní konverzí je \texttt{Int}~$\to$~\texttt{Double}; sémantika ji
+v~AST vyjádří vloženým uzlem \texttt{N\_CAST}, který generátor přeloží na
+\texttt{INT2FLOATS}.
+Typ operace se určí před vložením převodu, takže
+\texttt{val d:\ Double = 5 / 2} převede na \texttt{Double} až celočíselný
+výsledek~2.
+
+% rozsahy a tabulka symbolů
+Zásobník rozsahů vytváří a~ruší \texttt{main.c}, plní a~čte ho ale jen
+sémantická analýza: proměnná se do nejvnitřnějšího rozsahu vkládá až po
+kontrole svého inicializátoru a~hledá se od nejvnitřnějšího rozsahu ven,
+takže \texttt{val x = x} najde vnější~\texttt{x}.
+
+% co neumí
+Analýza hlásí jen první chybu, nulový krok rozsahu pozná jen u~literálu
+(jinak program skončí za běhu chybou~40) a~typy z~neimplementovaných rozšíření
+ALGEBDT a~LISTS nezná.
