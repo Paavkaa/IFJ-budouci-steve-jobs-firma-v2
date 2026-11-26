@@ -5,29 +5,89 @@
 % Tabulku tvoří tým ručně (Zadání §4, s. 8).
 
 \section{Zpracování výrazů}
-\begin{osnova}[Vojtěch Tmej, celkem cca 1/3 strany]
-  \item \rozsah{2–3 věty} algoritmus: zásobník, zarážka \id{\$}, relace, handle,
-    redukce
-  \item \rozsah{1–2 věty} hranice výrazu: které tokeny výraz ukončí, jak se
-    vrací řízení LL parseru
-  \item \rozsah{2–4 věty} jak do tabulky zapadá unární minus (\#14), volání
-    funkcí (\id{FUNEXP}), členy hodnot (\id{VALMEM}) a pravdivostní operátory
-    (\id{BOOLTHEN})
-  \item \rozsah{1–2 věty} chybové buňky a jejich kód (\#15)
-  \item \rozsah{1–2 věty} jak z redukcí vzniká AST výrazu (\#38)
-\end{osnova}
+
+% algoritmus
+Výrazy zpracovává precedenční syntaktická analýza podle přednášky
+IFJ~VIII~\cite{ifj-prednaska-08}. Na zásobníku jsou terminály,
+neterminály~\texttt{E} a~značky začátku handle, na dně zarážka~\texttt{\$}.
+Buňku tabulky~\ref{tab:precedence} určuje terminál nejblíže vrcholu
+a~vstupní token. \texttt{\textless} vloží za terminál značku a~token přesune,
+\texttt{=} ho přesune bez značky, \texttt{\textgreater} zredukuje handle nad
+nejvyšší značkou. Na konci výrazu se zredukuje zbytek zásobníku a~musí na něm
+zůstat právě \texttt{\$}~\texttt{E}.
+% hranice výrazu
+Tokeny se čtou přes okno náhledu LL~parseru. První token za výrazem proto
+zůstane nespotřebovaný, např.~konec řádku, \texttt{then} nebo \texttt{)}
+neotevřená výrazem. LL~parser od něj pokračuje s~kořenem AST.
+
+% unární mínus, FUNEXP, VALMEM, BOOLTHEN
+Mínus je unární (\texttt{-u}), pokud před ním nestojí operand ani
+\texttt{)}. Unární plus podporován není.
+Volání funkce i~s~argumenty (FUNEXP) je jediný operand~\texttt{i}. Řetěz
+členů (VALMEM) se připojí k~operandu, za \texttt{)} až k~\texttt{E}
+z~redukce \texttt{( E )}. V~tabulce tak není ani jedno.
+Rozšíření BOOLTHEN přidává unární \texttt{!} se stejným řádkem tabulky jako
+\texttt{-u}. Pod operátory rovnosti přidává dvě levě asociativní hladiny,
+\texttt{\&\&} přitom váže silněji než \texttt{\textbar\textbar}.
+
+% chybové buňky
+Prázdná buňka i~handle bez pravidla vedou na chybu~2, protože buňka posuzuje
+jen sousedství dvou symbolů. Typovou chybu~6 lze poznat až nad hotovým
+výrazem.
+% AST
+Binární a~unární pravidla vytvoří uzel AST s~pozicí operátoru, literál
+\texttt{()} uzel s~pozicí \texttt{(}. Pravidla \texttt{E}~$\to$~\texttt{i}
+a~\texttt{E}~$\to$~\texttt{( E )} uzel nevytvářejí. Operand je hotový už po
+přesunu a~závorky určují jen tvar stromu. Každá redukce vloží na zásobník
+\texttt{E} s~ukazatelem na výsledný uzel, kořenem AST je tedy poslední
+zbylé~\texttt{E}.
 
 \subsection{Precedenční tabulka}
-\begin{osnova}[Vojtěch Tmej, celkem cca 1/2 strany, podklad \id{docs/precedencni_tabulka.md}]
-  \item \rozsah{1 věta} legenda: řádek = terminál nejblíže vrcholu, sloupec =
-    vstup
-  \item \rozsah{tabulka}
-  \item \rozsah{1 věta, volitelně} sloučené skupiny operátorů (jen pokud to tak
-    dělá i implementace)
-\end{osnova}
+V~tabulce~\ref{tab:precedence} odpovídá řádek terminálu nejblíže vrcholu
+zásobníku a~sloupec aktuálnímu tokenu na vstupu.
+Symbol \texttt{\textless} značí zahájení handle, \texttt{\textgreater}
+redukci a~\texttt{=} přesun bez značky; prázdná buňka je syntaktická chyba.
+Operand \texttt{i} zastupuje proměnnou, literál nebo celek, který parser
+zpracuje najednou: volání funkce, výraz \texttt{if}, interpolovaný řetězec
+nebo řetěz členů.
+Symbol \texttt{\$} je dno zásobníku a~na vstupu první token, který do výrazu
+nepatří, například konec řádku, \texttt{then}, \texttt{else} nebo
+\texttt{)} volajícího.
+Symbol \texttt{-u} je unární mínus. Lexer vydá pro unární i binární mínus
+stejný token a~parser výrazů ho označí jako unární, pokud před ním nestojí
+operand ani \texttt{)}. Unární plus parser nepodporuje.
 
-\subsection{Redukční pravidla}
-\begin{osnova}[Vojtěch Tmej, nepovinné, cca 1/3 strany, podklad \id{docs/pravidla_redukce.md}; vynechat, pokud chybí místo]
-  \item \rozsah{výčet pravidel}
-  \item \rozsah{1 věta} co se při redukci stane (vznik uzlu AST)
-\end{osnova}
+\begin{table}[htbp]
+  \centering
+  \caption{Precedenční tabulka výrazů IFJ26}
+  \label{tab:precedence}
+  \medskip % article nedává mezeru pod popisek; s balíkem caption (position=top) smazat
+  \small % 9 pt při 10pt dokumentu, 10 pt při 11pt, 10,95 pt při 12pt
+  \setlength{\tabcolsep}{3pt}
+  % sloupce stejné šířky (potřebuje \usepackage{array})
+  \begin{tabular}{|w{c}{1.1em}|*{18}{w{c}{1.1em}}|}
+    \hline
+    & \texttt{-u} & \texttt{!} & \texttt{*} & \texttt{/} & \texttt{+} & \texttt{-} & \texttt{\textless} & \texttt{\textless=} & \texttt{\textgreater} & \texttt{\textgreater=} & \texttt{==} & \texttt{!=} & \texttt{\&\&} & \texttt{\textbar\textbar} & \texttt{(} & \texttt{)} & \texttt{i} & \texttt{\$} \\
+    \hline
+    \texttt{-u} & \texttt{\textless} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{!} & \texttt{\textless} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{*} & \texttt{\textless} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{/} & \texttt{\textless} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{+} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{-} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} &  &  &  &  & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{\textless=} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} &  &  &  &  & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{\textgreater} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} &  &  &  &  & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{\textgreater=} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} &  &  &  &  & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{==} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} &  &  & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{!=} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} &  &  & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{\&\&} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{\textbar\textbar} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} & \texttt{\textless} & \texttt{\textgreater} \\
+    \texttt{(} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{=} & \texttt{\textless} &  \\
+    \texttt{)} &  &  & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} &  & \texttt{\textgreater} &  & \texttt{\textgreater} \\
+    \texttt{i} &  &  & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} & \texttt{\textgreater} &  & \texttt{\textgreater} &  & \texttt{\textgreater} \\
+    \texttt{\$} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} & \texttt{\textless} &  & \texttt{\textless} &  \\
+    \hline
+  \end{tabular}
+\end{table}
+

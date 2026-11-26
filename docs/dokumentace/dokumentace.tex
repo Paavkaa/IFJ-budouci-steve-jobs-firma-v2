@@ -15,6 +15,11 @@
 \usepackage{booktabs}
 \usepackage{longtable}
 \usepackage{pdflscape}
+% plovoucí objekty (tabulky, obrázky) nepřeskočí za začátek další sekce
+% ani podsekce
+\usepackage[section]{placeins}
+\let\puvodnisubsection\subsection
+\renewcommand{\subsection}{\FloatBarrier\puvodnisubsection}
 \usepackage{xcolor}
 \usepackage[strings]{underscore}
 \usepackage[hidelinks,unicode]{hyperref}

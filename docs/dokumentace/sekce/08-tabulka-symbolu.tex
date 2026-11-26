@@ -4,21 +4,34 @@
 % Bloky osnova jsou témata k rozepsání, ne text; po rozepsání blok smazat.
 
 \section{Tabulka symbolů}
-\begin{osnova}[Vojtěch Tmej, Denis Pyš, celkem cca 1/3–1/2 strany]
-  \item \rozsah{1–2 věty} varianta \id{TRP-izp} a organizace kódu podle Zadání
-    §2.1 (struktura uvnitř \id{symtable}, nebo obecný ADT \id{hashtable}
-    a \id{symtable} nad ním)
-  \item \rozsah{2–3 věty} hashovací funkce: jaká, proč, zdroj (citovat
-    v literatuře)
-  \item \rozsah{2–3 věty} kolize: způsob dohledávání (krok), velikost tabulky,
-    mazání
-  \item \rozsah{1–2 věty} zvětšování: faktor naplnění, rehash
-  \item \rozsah{1–2 věty} položka: co je klíč, co se ukládá u proměnné a u
-    funkce, rozlišení podle arity (\id{PARAMLISTS})
-  \item \rozsah{2 věty} rozsahy: zásobník tabulek, vyhledávání přes vnořené
-    bloky
-  \item \rozsah{1 věta, jen pokud} co je mimo látku IAL a proč (Zadání §2.1,
-    s. 3)
-  \item U obhajoby: složitost operací, chování při zaplnění, volba hashovací
-    funkce.
-\end{osnova}
+
+Tabulka symbolů je tabulka s~rozptýlenými položkami s~implicitním zřetězením
+(varianta TRP-izp~\cite{ial6}). Podle druhé možnosti ze zadání ji tvoří
+obecný ADT \texttt{hashtable} a~nad ním ADT \texttt{symtable}, přes který
+jediný k~ní přistupuje zbytek překladače. Klíčem je jméno identifikátoru,
+hodnotou neprůhledný ukazatel. Stejná implementace tak slouží proměnným
+i~funkcím.
+
+Rozptylovací funkcí je 32bitová FNV-1a~\cite{fnv}. Index je její hodnota
+modulo kapacita, která je vždy prvočíslo. Synonyma se dohledávají lineárním
+zkoušením s~krokem~1. Tabulka začíná na 13~pozicích. Když poměr živých
+položek ke kapacitě překročí 0,7, zvětší se na další prvočíslo z~řady 13, 29,
+59,~\dots{} a~položky se znovu rozptýlí. Mazání zaslepením překladač
+nepoužívá, protože rozsah uvolňuje celý najednou.
+
+\texttt{SymVar} pro proměnnou a~parametr nese jméno, odvozený typ a~příznak
+modifikovatelnosti. \texttt{SymFunc} nese seznamy parametrů
+(\texttt{PARAMLISTS}), návratový typ, příznaky \texttt{@main} a~metody, typ
+příjemce a~odkaz na definici v~AST. Podle arity se funkce nerozlišují,
+protože specifikace přetěžování zakazuje. Metody (\texttt{EXTKW}) mají
+vlastní tabulku pro každý typ příjemce.
+
+Rozsahy tvoří zásobník tabulek, jedna tabulka na blok. Proměnná se hledá od
+nejvnitřnější tabulky ven, takže první nalezený záznam řeší zastínění.
+Funkce jsou v~samostatné tabulce mimo zásobník, protože je lze volat před
+definicí.
+
+Nad rámec IAL jde FNV-1a, zvolená pro rychlost a~dobré rozptýlení krátkých
+řetězců, a~dynamické zvětšování tabulky. Počet identifikátorů v~bloku
+předem neznáme. Pevná velikost by proto u~malých bloků plýtvala pamětí
+a~u~velkých by tabulku přeplnila.

@@ -4,19 +4,44 @@
 % Bloky osnova jsou témata k rozepsání, ne text; po rozepsání blok smazat.
 
 \section{Lexikální analýza}
-\begin{osnova}[Tereza Pavelková, Vojtěch Tmej, celkem cca 1/2 strany]
-  \item \rozsah{2–3 věty} rozhraní: jak parser získává tokeny, co token nese,
-    jak se čte vstup
-  \item \rozsah{1–2 věty} identifikátory a klíčová slova: jak se rozliší
-  \item \rozsah{1–2 věty} číselné literály: podporované tvary, převod hodnoty
-  \item \rozsah{2–3 věty} řetězce: escape sekvence, víceřádkový literál,
-    interpolace (\id{INTERPOLATEDS}) a jak ji lexer předává parseru
-  \item \rozsah{2–3 věty} konce řádků: kdy lexer vydá token konce příkazu,
-    ignorování LF uvnitř závorek
-  \item \rozsah{3–4 věty} odsazení: zásobník úrovní, kdy vznikají tokeny
-    začátku a konce bloku, kdy je odsazení chybné
-  \item \rozsah{1–2 věty} lexikální chyby (kód 1) a co lexer neumí
-\end{osnova}
+
+Parser získává tokeny voláním \id{lexer_next_token()}. Každý token nese typ,
+atribut, řádek a~sloupec. Vstup se čte po znacích funkcí \id{getc()} do
+bufferu, ve kterém lze nahlížet dopředu i~vracet znaky zpět. Lexer načte celé
+slovo a~vyhledá ho v~tabulce \id{keywords[]}. Přes ni rozpozná i~\id{true}
+a~\id{false}. Samotné \id{_} je token \id{TOKEN_UNDERSCORE}.
+
+V~celých číslech smí být \id{_} jen mezi číslicemi a~úvodní nula jen
+v~čísle \id{0}. Číslo s~tečkou nebo exponentem je desetinné a~smí mít příponu
+\id{d}, u~celého čísla je přípona chybou. Před převodem funkcí \id{strtoll()},
+resp.~\id{strtod()} lexer odstraní podtržítka i~příponu. Přetečení je chyba,
+u~desetinného čísla jen přetečení do nekonečna. Zápis \id{3.toString} se
+rozloží na \id{TOKEN_INT_LIT}, \id{TOKEN_DOT} a~\id{TOKEN_ID}. Chybou je jen
+tečka, za kterou nenásleduje číslice ani písmeno, např.~\id{3.)}.
+
+Řetězec \id{\textquotedbl\dots\textquotedbl} musí být na jednom řádku.
+Řetězec \id{\textquotedbl\textquotedbl\textquotedbl\dots\textquotedbl\textquotedbl\textquotedbl}
+smí mít více řádků a~bere se doslova. V~\id{\textquotedbl\dots\textquotedbl}
+i~\id{s\textquotedbl\dots\textquotedbl} se převádějí escape sekvence
+\id{\textbackslash\textbackslash}, \id{\textbackslash\textquotedbl},
+\id{\textbackslash n}, \id{\textbackslash r} a~\id{\textbackslash t}, jiné
+jsou chybou. Interpolovaný řetězec ohraničují tokeny \id{TOKEN_INTERP_BEGIN}
+a~\id{TOKEN_INTERP_END}. Text uvnitř přichází jako \id{TOKEN_STRING_LIT},
+\id{\$id} jako \id{TOKEN_ID} a~\id{\$\{\dots\}} jako tokeny výrazu mezi
+\id{TOKEN_INTERP_EXPR_BEGIN} a~\id{TOKEN_INTERP_EXPR_END}.
+
+Token \id{TOKEN_NEWLINE} se vydá jen za řádkem s~aspoň jedním tokenem.
+Otevřené závorky počítá \id{paren_depth}. Uvnitř nich je konec řádku bílým
+znakem a~každý další fyzický řádek musí být odsazený hlouběji než začátek
+logického řádku. Na začátku logického řádku mimo závorky se počet mezer
+porovná s~vrcholem \id{indent_stack}. Hlubší odsazení vydá \id{TOKEN_INDENT},
+mělčí jeden \id{TOKEN_DEDENT} za každou uzavřenou úroveň. Chybou je mělčí
+odsazení, které neodpovídá žádné dřívější úrovni, a~tabulátor v~odsazení. Na
+konci vstupu lexer vydá \id{TOKEN_NEWLINE}, pokud měl poslední řádek aspoň
+jeden token, pak zbývající \id{TOKEN_DEDENT} a~nakonec \id{TOKEN_EOF}.
+
+Po chybě lexer vrací už jen \id{TOKEN_EOF} a~\id{lexer_status()} vrátí kód~1.
+Při chybě čtení nebo nedostatku paměti vrátí kód~99.
 
 \subsection{Konečný automat}\label{sec:fsm}
 

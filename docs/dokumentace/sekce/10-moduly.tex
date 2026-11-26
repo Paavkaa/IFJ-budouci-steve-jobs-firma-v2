@@ -14,13 +14,13 @@
   \normalfont Soubory & Popis \\
   \midrule
   \endhead
-  lexer.c/.h, lexer_internal.h       & \osn{Tereza Pavelková, Vojtěch Tmej} \\
+  lexer.c/.h, lexer_internal.h       & lexikální analyzátor, který ze zdrojového kódu vytváří tokeny, v lexer_internal.h jsou jeho vnitřní struktury. \\
   parser.c/.h                        & Staví z~tokenů abstraktní syntaktický strom rekurzivním sestupem a~výrazy předává precedenčnímu analyzátoru. \\
-  parser_expr.c/.h, parser_expr_internal.h & \osn{Vojtěch Tmej} \\
+  parser_expr.c/.h, parser_expr_internal.h & precedenční analýza výrazů, která z tokenů staví AST. \\
   ast.c/.h                           & Definuje uzly stromu a~jejich alokaci z~arény. \\
-  semantic.c/.h                      & \osn{Vojtěch Tmej} \\
+  semantic.c/.h                      & dvouprůchodová sémantická kontrola (funkce, rozsahy, typy), která doplňuje typy do AST. \\
   symtable.c/.h                      & \osn{Denis Pyš} \\
-  hashtable.c/.h                     & \osn{Vojtěch Tmej} \\
+  hashtable.c/.h                     & obecná hashovací tabulka s otevřenou adresací (TRP-izp), na které stojí tabulka symbolů. \\
   codegen.c/.h                       & \osn{Denis Pyš} \\
   main.c                             & \osn{Denis Pyš} \\
   \bottomrule
