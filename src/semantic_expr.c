@@ -15,6 +15,14 @@ leaves the resolved type in node->type - that way a subexpression is not typed
 twice and an inserted conversion reaches the tree without Node** (#49).
 */
 
+/*
+ * AI refactor:
+ *   prompt: "Change the checking functions so that each returns the node
+ *   the caller stores back into its own field, instead of taking a Node**,
+ *   so an inserted conversion reaches the tree and no subexpression is
+ *   typed twice."
+ */
+
 /* --- built-in functions (Spec 4, p.8) --- */
 
 /*
@@ -39,6 +47,16 @@ A static table, not a row of ifs: the arity and the parameter types are data,
 so they are compared by the same walk as for a user function (#45). The param
 entries above the arity are never read.
 */
+/*
+ * AI review:
+ *   prompt: "Compare the builtins table with the built-in functions in the
+ *   IFJ26 specification, including extensions. List missing functions,
+ *   extra ones, and any wrong arity, parameter type or return type."
+ * AI refactor:
+ *   prompt: "Replace the chain of ifs that checks the built-in functions
+ *   with a static table of name, return type and parameter types, so the
+ *   arguments are checked by the same walk as for a user function."
+ */
 static const Builtin builtins[] = {
     {"print", TY_UNIT, 1, {P_ANY}},
     {"readLine", TY_STRING, 0, {0}},

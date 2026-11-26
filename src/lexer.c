@@ -225,6 +225,12 @@ token_t lexer_next_token(void)
             /* Both comment forms leave the LF in the stream on purpose, so the
              * next turn of this loop hands it to lexer_skip_line_end - the one
              * place that knows about paren_depth and token-less lines. */
+            /*
+             * AI refactor:
+             *   prompt: "Make both comment forms leave the LF in the stream,
+             *   so that lexer_skip_line_end is the only function that decides
+             *   about paren_depth and lines without a token."
+             */
             if (skipped == LEXER_SKIP_LINE_END)
             {
                 skipped = LEXER_SKIP_SPACE;
@@ -275,6 +281,13 @@ token_t lexer_next_token(void)
         return token;
     }
 
+    /*
+     * AI review:
+     *   prompt: "Trace the indent stack for nested blocks closed by one
+     *   dedent, a dedent to a level never pushed, and EOF inside three
+     *   blocks. Compare the emitted INDENT/DEDENT/NEWLINE sequence with the
+     *   IFJ26 specification."
+     */
     if (l.line_start && l.paren_depth == 0)
     {
         int indent = l.line_indent;
@@ -549,6 +562,13 @@ bool lexer_scan_digits(lexer_t* lexer, int* last)
     return digit_seen && !after_underscore;
 }
 
+/*
+ * AI review:
+ *   prompt: "List edge-case number literals (underscores, leading zeros,
+ *   exponent without digits, `1.e5`, `3.toString`, overflow) and say for
+ *   each whether lexer_scan_number accepts it and whether the specification
+ *   does."
+ */
 void lexer_scan_number(lexer_t* lexer, token_t* token)
 {
     assert(lexer->pos == 0);

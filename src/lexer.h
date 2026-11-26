@@ -9,6 +9,12 @@ Autori: xtmejvo00 - Vojtech Tmej, xpavelt00 - Tereza Pavelkova
 #include <stdint.h>
 #include <stdio.h>
 
+/*
+ * AI review:
+ *   prompt: "Compare token_type_t with the IFJ26 specification, including
+ *   extensions. List spec elements without a token, tokens the spec does
+ *   not define, and tokens the lexer never emits."
+ */
 typedef enum
 {
     /* identifiers */
