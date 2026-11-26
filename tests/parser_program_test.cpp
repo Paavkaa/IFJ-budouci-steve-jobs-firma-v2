@@ -179,6 +179,24 @@ TEST(ParserProgram, AcceptsABodyThatEndsAtEndOfInput) {
     ExpectCode("import ifj26.*\ndef f(): Int = 1", 0);
 }
 
+// Specifikace 5.3: the body can be an if-expression whose branch is a block,
+// then the body ends in a DEDENT and no NEWLINE follows it.
+TEST(ParserProgram, AcceptsABodyEndedByAnIfExpressionBlock) {
+    ExpectCode("import ifj26.*\ndef f(x: Int): Int = if x < 0 then\n  0 - x\n"
+               "else\n  x\ndef g(): Int = 1\n",
+               0);
+    ExpectCode("import ifj26.*\ndef f(x: Int): Int = if x < 0 then\n  0 - x\n"
+               "else\n  x\n",
+               0);
+    ExpectCode("import ifj26.*\ndef f(x: Int): Int = if x < 0 then 0 - x else\n"
+               "  x\n@main def main(): Unit =\n  print(f(1))\n",
+               0);
+}
+
+TEST(ParserProgram, RejectsTwoInlineBodiesOnOneLine) {
+    ExpectCode("import ifj26.*\ndef f(): Int = 1 def g(): Int = 2\n", 2);
+}
+
 // rule 36: <block>
 
 TEST(ParserProgram, RejectsAnEmptyBlock) {
