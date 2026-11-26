@@ -1,6 +1,7 @@
 tests/run_tests
 build/
 *.o
+*.d
 *.gcda
 *.gcno
 coverage.xml
