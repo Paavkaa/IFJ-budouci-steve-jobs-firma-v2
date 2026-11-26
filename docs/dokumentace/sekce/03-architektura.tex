@@ -22,14 +22,24 @@
 %   \label{fig:architektura}
 % \end{figure}
 
-\begin{osnova}[Tereza Pavelková, text k diagramu, celkem cca 1/3–1/2 strany]
-  \item \rozsah{2–3 věty} řízení běhu: kdo spouští fáze a v jakém pořadí;
-    vztah lexer–parser (kdo si o tokeny říká)
+Kroky překladu: parser (volá lexer) $\to$ sémantika $\to$ generování kódu.
+K~dalšímu kroku dojde, pokud funkce předchozího kroku vrátí 0. Parser si
+voláním \id{lexer_next_token()} bere tokeny a drží náhled až na 4~tokeny
+dopředu. Pro oba parsery je používán jeden lexer, parser výrazů čte tokeny přes
+stav LL parseru.
+
+% Odstavec o strukturách na rozhraních doplní Adam Pytlík.
+\begin{osnova}[Adam Pytlík, doplní odstavec za řízení běhu]
   \item \rozsah{2–3 věty} struktury na rozhraních (\id{\textbackslash id\{\}}
     názvy typů): token, AST (kde je alokovaný, kdo ho uvolňuje), co do AST
     doplní sémantika
-  \item \rozsah{1–2 věty} tabulka symbolů: kdo ji plní a kdo ji čte
-  \item \rozsah{1–2 věty} šíření chyb: jak se překlad zastaví, kdo určí
-    návratový kód, co jde na stderr
-  \item \rozsah{1 věta} výstup: kdy a kam se zapisuje IFJcode26
 \end{osnova}
+
+Sémantika má na starost veškerou práci s~tabulkou symbolů, kromě vytvoření
+a~zrušení zásobníku rozsahů, které zajišťuje \id{main.c}. Tabulku funkcí si
+vytváří, následně pracuje s~hodnotami.
+
+Všechny chyby jsou vypisovány na \id{stderr}. Lexikální, syntaktické
+a~sémantické chyby uvádějí místo, kde se vyskytly. Příslušný chybový kód je
+návratovou hodnotou překladače. Pokud dojde k~interní chybě, vrátí se
+hodnota 99. Při úspěšném překladu je výsledný kód vypsán na \id{stdout}.
