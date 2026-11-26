@@ -82,7 +82,7 @@ TEST_F(SkeletonTest, RejectsSomethingOtherThanAProgram) {
 }
 
 TEST_F(SkeletonTest, UnsupportedTopLevelItemIsAnInternalError) {
-    Node *ext = New(N_EXT_BLOCK);
+    Node *ext = New(N_VAR_DEF);
     Output out = Generate(Program({Main("run", Block({})), ext}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
