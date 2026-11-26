@@ -95,6 +95,11 @@ branch runs its statements and its last one gives the value. A body ending
 with an if with else gives its value the same way (Spec 2.3 rule 3). The
 locals of block branches are declared after PUSHFRAME like all others.
 
+A for loop (#173, CONTROL) keeps its control variable as an ordinary local
+"<name>$<n>" and its bound and step, evaluated once, in the hidden locals
+"%to$<n>" and "%step$<n>"; all three are declared after PUSHFRAME. The
+layout is described at gen_for.
+
 Built-in functions (#62, #64, #65) are generated inline at the call site,
 there is no function to CALL. The arguments go to a fresh TF exactly as for
 a user function (TF@%p<n>), and the code of the built-in uses that TF as its
@@ -1272,6 +1277,156 @@ static bool gen_while(Gen* g, const Node* stmt)
     return true;
 }
 
+/* The hidden variables of a for loop whose control variable has number id:
+ * the bound and the step, evaluated once before the first iteration. '%'
+ * keeps them apart from user names, see the top of the file. */
+static Binding for_bound(unsigned id)
+{
+    Binding b = {"%to", id, false};
+    return b;
+}
+
+static Binding for_step(unsigned id)
+{
+    Binding b = {"%step", id, false};
+    return b;
+}
+
+/* Jumps to %for<n>_end when control variable i has passed the bound: for an
+ * ascending range i > to (i >= to for until), for a descending one i < to
+ * (i <= to for until). */
+static void gen_for_exit(Gen* g, unsigned n, const Binding* i,
+                         const Binding* to, bool until, bool down)
+{
+    fputs("PUSHS ", g->out);
+    put_var(g, i);
+    fputs("\nPUSHS ", g->out);
+    put_var(g, to);
+    fputc('\n', g->out);
+    if (until)
+    {
+        /* past or at the bound: not (i < to), not (i > to) going down */
+        emit(g, "%s", down ? "GTS" : "LTS");
+        emit(g, "NOTS");
+    }
+    else
+    {
+        emit(g, "%s", down ? "LTS" : "GTS");
+    }
+    emit(g, "PUSHS bool@true");
+    emit(g, "JUMPIFEQS %%for%u_end", n);
+}
+
+/* Generates a for loop over an Int range (CONTROL, Spec 5.3, p.11):
+ *     <from> into i, <to> into %to, <step> into %step (1 without by)
+ *     JUMPIFNEQ %for<n>_ok %step int@0     only for a step that is not a
+ *     EXIT int@40                          literal: zero is runtime error 40
+ *     LABEL %for<n>_ok
+ *     LABEL %for<n>_cond
+ *     <exit test, see gen_for_exit>        both directions, chosen by the
+ *                                          sign of a step that is not a
+ *                                          literal
+ *     <guard>, PUSHS bool@false, JUMPIFEQS %for<n>_next   for each guard
+ *     <body>
+ *     LABEL %for<n>_next
+ *     ADD i i %step
+ *     JUMP %for<n>_cond
+ *     LABEL %for<n>_end
+ * The bounds and the step are evaluated once, in the enclosing scope, so
+ * `for i <- i to 10` reads the outer i. The control variable is a local of
+ * its own, visible in the guards and the body only; nothing else can write
+ * it (error 7), so it doubles as the counter. False on failure. */
+static bool gen_for(Gen* g, const Node* stmt)
+{
+    unsigned n = ++g->label_count;
+    /* numbered in the same order as declare_locals */
+    Binding i = {stmt->for_stmt.name, ++g->var_count, false};
+    Binding to = for_bound(i.id);
+    Binding step = for_step(i.id);
+    const Node* step_expr = stmt->for_stmt.step;
+    bool until = stmt->for_stmt.range == RANGE_UNTIL;
+
+    if (!gen_store(g, &i, stmt->for_stmt.from) ||
+        !gen_store(g, &to, stmt->for_stmt.to))
+    {
+        return false;
+    }
+    bool literal_step = step_expr == NULL || step_expr->kind == N_INT_LIT;
+    if (step_expr == NULL)
+    {
+        fputs("MOVE ", g->out);
+        put_var(g, &step);
+        fputs(" int@1\n", g->out);
+    }
+    else if (!gen_store(g, &step, step_expr))
+    {
+        return false;
+    }
+    if (!literal_step)
+    {
+        fprintf(g->out, "JUMPIFNEQ %%for%u_ok ", n);
+        put_var(g, &step);
+        fputs(" int@0\n", g->out);
+        emit(g, "EXIT int@40");
+        emit(g, "LABEL %%for%u_ok", n);
+    }
+
+    emit(g, "LABEL %%for%u_cond", n);
+    if (literal_step)
+    {
+        bool down = step_expr != NULL && step_expr->int_lit.value < 0;
+        gen_for_exit(g, n, &i, &to, until, down);
+    }
+    else
+    {
+        fputs("PUSHS ", g->out);
+        put_var(g, &step);
+        fputc('\n', g->out);
+        emit(g, "PUSHS int@0");
+        emit(g, "LTS");
+        emit(g, "PUSHS bool@true");
+        emit(g, "JUMPIFEQS %%for%u_down", n);
+        gen_for_exit(g, n, &i, &to, until, false);
+        emit(g, "JUMP %%for%u_body", n);
+        emit(g, "LABEL %%for%u_down", n);
+        gen_for_exit(g, n, &i, &to, until, true);
+        emit(g, "LABEL %%for%u_body", n);
+    }
+
+    size_t outer = g->binding_count;
+    if (!bind(g, i))
+    {
+        return false;
+    }
+    for (const Node* guard = stmt->for_stmt.guards.head; guard != NULL;
+         guard = guard->next)
+    {
+        if (!gen_expr(g, guard))
+        {
+            return false;
+        }
+        emit(g, "PUSHS bool@false");
+        emit(g, "JUMPIFEQS %%for%u_next", n);
+    }
+    if (!gen_branch(g, stmt->for_stmt.body))
+    {
+        return false;
+    }
+    g->binding_count = outer;
+
+    emit(g, "LABEL %%for%u_next", n);
+    fputs("ADD ", g->out);
+    put_var(g, &i);
+    fputc(' ', g->out);
+    put_var(g, &i);
+    fputc(' ', g->out);
+    put_var(g, &step);
+    fputc('\n', g->out);
+    emit(g, "JUMP %%for%u_cond", n);
+    emit(g, "LABEL %%for%u_end", n);
+    return true;
+}
+
 /* Generates the statements of a block in a scope of their own. False on
  * failure. */
 static bool gen_block(Gen* g, const Node* block)
@@ -1401,6 +1556,8 @@ static bool gen_stmt(Gen* g, const Node* stmt)
         return gen_if(g, stmt);
     case N_WHILE_STMT:
         return gen_while(g, stmt);
+    case N_FOR_STMT:
+        return gen_for(g, stmt);
     case N_BLOCK:
         return gen_block(g, stmt);
     default:
@@ -1478,6 +1635,30 @@ static void declare_locals(Gen* g, const Node* node)
         declare_locals(g, node->while_stmt.cond);
         declare_locals(g, node->while_stmt.body);
         break;
+    case N_FOR_STMT:
+    {
+        /* Same order as gen_for: the control variable with its bound and
+         * step first, then the bounds, the guards and the body */
+        unsigned id = ++g->var_count;
+        Binding parts[] = {
+            {node->for_stmt.name, id, false}, for_bound(id), for_step(id)};
+        for (size_t k = 0; k < sizeof parts / sizeof parts[0]; k++)
+        {
+            fputs("DEFVAR ", g->out);
+            put_var(g, &parts[k]);
+            fputc('\n', g->out);
+        }
+        declare_locals(g, node->for_stmt.from);
+        declare_locals(g, node->for_stmt.to);
+        declare_locals(g, node->for_stmt.step);
+        for (const Node* guard = node->for_stmt.guards.head; guard != NULL;
+             guard = guard->next)
+        {
+            declare_locals(g, guard);
+        }
+        declare_locals(g, node->for_stmt.body);
+        break;
+    }
     case N_BIN_OP:
         declare_locals(g, node->bin_op.lhs);
         declare_locals(g, node->bin_op.rhs);
