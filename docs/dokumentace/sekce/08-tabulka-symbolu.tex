@@ -5,35 +5,33 @@
 
 \section{Tabulka symbolů}
 
-Tabulku symbolů implementujeme jako tabulku s~rozptýlenými položkami
-s~implicitním zřetězením (varianta TRP-izp~\cite{ial6}). Podle druhé
-možnosti ze zadání je rozdělená na obecný ADT \texttt{hashtable} a~nad
-ním postavený ADT \texttt{symtable}, přes který jediný k~tabulce
-přistupuje zbytek překladače. Klíčem je jméno identifikátoru a~hodnotou
-neprůhledný ukazatel, takže stejná implementace slouží pro proměnné
-i~pro funkce.
+Tabulka symbolů je tabulka s~rozptýlenými položkami s~implicitním zřetězením
+(varianta TRP-izp~\cite{ial6}). Podle druhé možnosti ze zadání ji tvoří
+obecný ADT \texttt{hashtable} a~nad ním ADT \texttt{symtable}, přes který
+jediný k~ní přistupuje zbytek překladače. Klíčem je jméno identifikátoru,
+hodnotou neprůhledný ukazatel. Stejná implementace tak slouží proměnným
+i~funkcím.
 
-Rozptylovací funkcí je 32bitová FNV-1a~\cite{fnv}. Index je její
-hodnota modulo kapacita, která je vždy prvočíslo. Synonyma dohledáváme
-lineárním zkoušením s~krokem~1. Tabulka začíná na 13~pozicích. Jakmile
-poměr živých položek ke kapacitě překročí 0,7, tabulka se zvětší na
-další prvočíslo z~předpočítané řady (13, 29, 59, \dots) a~položky se do
-ní znovu rozptýlí. Mazání probíhá zaslepením. Překladač ho ale
+Rozptylovací funkcí je 32bitová FNV-1a~\cite{fnv}. Index je její hodnota
+modulo kapacita, která je vždy prvočíslo. Synonyma se dohledávají lineárním
+zkoušením s~krokem~1. Tabulka začíná na 13~pozicích. Když poměr živých
+položek ke kapacitě překročí 0,7, zvětší se na další prvočíslo z~řady 13, 29,
+59,~\dots{} a~položky se znovu rozptýlí. Mazání zaslepením překladač
 nepoužívá, protože rozsah uvolňuje celý najednou.
 
-U~proměnné a~parametru (\texttt{SymVar}) ukládáme jméno, odvozený typ
-a~příznak modifikovatelnosti. U~funkce (\texttt{SymFunc}) ukládáme
-seznamy parametrů (\texttt{PARAMLISTS}), návratový typ, příznaky
-\texttt{@main} a~metody, typ příjemce a~odkaz na definici v~AST. Podle
-arity funkce nerozlišujeme, protože specifikace přetěžování zakazuje.
-Metody (\texttt{EXTKW}) mají vlastní tabulku pro každý typ příjemce.
+\texttt{SymVar} pro proměnnou a~parametr nese jméno, odvozený typ a~příznak
+modifikovatelnosti. \texttt{SymFunc} nese seznamy parametrů
+(\texttt{PARAMLISTS}), návratový typ, příznaky \texttt{@main} a~metody, typ
+příjemce a~odkaz na definici v~AST. Podle arity se funkce nerozlišují,
+protože specifikace přetěžování zakazuje. Metody (\texttt{EXTKW}) mají
+vlastní tabulku pro každý typ příjemce.
 
-Rozsahy tvoří zásobník tabulek, jedna tabulka na blok. Proměnnou
-hledáme od nejvnitřnější tabulky směrem ven, takže první nalezený
-záznam přirozeně řeší zastínění. Funkce leží mimo zásobník
-v~samostatné tabulce, protože je lze volat před jejich definicí.
+Rozsahy tvoří zásobník tabulek, jedna tabulka na blok. Proměnná se hledá od
+nejvnitřnější tabulky ven, takže první nalezený záznam řeší zastínění.
+Funkce jsou v~samostatné tabulce mimo zásobník, protože je lze volat před
+definicí.
 
-Nad rámec látky IAL jde funkce FNV-1a, zvolená kvůli rychlosti
-a~dobrému rozptýlení krátkých řetězců, a~dynamické zvětšování tabulky.
-Počet identifikátorů v~bloku předem neznáme, takže pevná velikost by
-u~malých bloků plýtvala pamětí a~u~velkých by tabulku přeplnila.
+Nad rámec IAL jde FNV-1a, zvolená pro rychlost a~dobré rozptýlení krátkých
+řetězců, a~dynamické zvětšování tabulky. Počet identifikátorů v~bloku
+předem neznáme. Pevná velikost by proto u~malých bloků plýtvala pamětí
+a~u~velkých by tabulku přeplnila.

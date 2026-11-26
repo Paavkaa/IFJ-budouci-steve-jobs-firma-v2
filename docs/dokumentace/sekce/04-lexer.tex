@@ -8,51 +8,40 @@
 Parser získává tokeny voláním \id{lexer_next_token()}. Každý token nese typ,
 atribut, řádek a~sloupec. Vstup se čte po znacích funkcí \id{getc()} do
 bufferu, ve kterém lze nahlížet dopředu i~vracet znaky zpět. Lexer načte celé
-slovo a~teprve potom ho vyhledá v~tabulce \id{keywords[]}, přes kterou se
-rozpoznávají i~literály \id{true} a~\id{false}; samotné podtržítko \id{_} je
-samostatný token \id{TOKEN_UNDERSCORE}.
+slovo a~vyhledá ho v~tabulce \id{keywords[]}. Přes ni rozpozná i~\id{true}
+a~\id{false}. Samotné \id{_} je token \id{TOKEN_UNDERSCORE}.
 
-V~celých číslech smí být podtržítko \id{_} jen mezi dvěma číslicemi a~úvodní
-nula je povolená pouze v~samotném čísle \id{0}. Číslo s~tečkou nebo exponentem
-je desetinné a~smí za ním stát přípona \id{d}, u~celého čísla je přípona
-lexikální chybou. Před převodem funkcí \id{strtoll()}, resp.~\id{strtod()}
-lexer odstraní podtržítka i~příponu; přetečení je lexikální chyba, u~desetinného
-čísla ale jen přetečení do nekonečna. Zápis \id{3.toString} lexer rozloží na
-\id{TOKEN_INT_LIT}, \id{TOKEN_DOT} a~\id{TOKEN_ID}, chybou je jen tečka za
-číslem, za kterou nenásleduje číslice ani písmeno, například \id{3.)}.
+V~celých číslech smí být \id{_} jen mezi číslicemi a~úvodní nula jen
+v~čísle \id{0}. Číslo s~tečkou nebo exponentem je desetinné a~smí mít příponu
+\id{d}, u~celého čísla je přípona chybou. Před převodem funkcí \id{strtoll()},
+resp.~\id{strtod()} lexer odstraní podtržítka i~příponu. Přetečení je chyba,
+u~desetinného čísla jen přetečení do nekonečna. Zápis \id{3.toString} se
+rozloží na \id{TOKEN_INT_LIT}, \id{TOKEN_DOT} a~\id{TOKEN_ID}. Chybou je jen
+tečka, za kterou nenásleduje číslice ani písmeno, např.~\id{3.)}.
 
-Řetězec \id{\textquotedbl\dots\textquotedbl} musí být na jednom řádku, kdežto
-řetězec \id{\textquotedbl\textquotedbl\textquotedbl\dots\textquotedbl\textquotedbl\textquotedbl}
-smí mít více řádků a~bere se doslova. V~řetězcích
-\id{\textquotedbl\dots\textquotedbl} i~\id{s\textquotedbl\dots\textquotedbl}
-se po načtení celého literálu převedou escape sekvence
+Řetězec \id{\textquotedbl\dots\textquotedbl} musí být na jednom řádku.
+Řetězec \id{\textquotedbl\textquotedbl\textquotedbl\dots\textquotedbl\textquotedbl\textquotedbl}
+smí mít více řádků a~bere se doslova. V~\id{\textquotedbl\dots\textquotedbl}
+i~\id{s\textquotedbl\dots\textquotedbl} se převádějí escape sekvence
 \id{\textbackslash\textbackslash}, \id{\textbackslash\textquotedbl},
-\id{\textbackslash n}, \id{\textbackslash r} a~\id{\textbackslash t}, jiná
-escape sekvence je lexikální chyba. Úvodní \id{s\textquotedbl} interpolovaného
-řetězce lexer vydá jako \id{TOKEN_INTERP_BEGIN} a~závěrečnou uvozovku jako
-\id{TOKEN_INTERP_END}. Úseky textu mezi nimi přicházejí jako
-\id{TOKEN_STRING_LIT}, každé \id{\$id} jako \id{TOKEN_ID} a~výraz
-\id{\$\{\dots\}} jako běžné tokeny výrazu ohraničené
+\id{\textbackslash n}, \id{\textbackslash r} a~\id{\textbackslash t}, jiné
+jsou chybou. Interpolovaný řetězec ohraničují tokeny \id{TOKEN_INTERP_BEGIN}
+a~\id{TOKEN_INTERP_END}. Text uvnitř přichází jako \id{TOKEN_STRING_LIT},
+\id{\$id} jako \id{TOKEN_ID} a~\id{\$\{\dots\}} jako tokeny výrazu mezi
 \id{TOKEN_INTERP_EXPR_BEGIN} a~\id{TOKEN_INTERP_EXPR_END}.
 
-Token \id{TOKEN_NEWLINE} lexer vydá jen za řádkem s~aspoň jedním tokenem,
-prázdné řádky a~řádky jen s~komentářem přeskočí. Položka \id{paren_depth}
-struktury \id{lexer_t} počítá otevřené závorky, uvnitř kterých je konec řádku
-bílým znakem. Každý další fyzický řádek uvnitř závorek musí být odsazený
-hlouběji než první fyzický řádek, kterým logický řádek začíná, jinak jde
-o~lexikální chybu.
+Token \id{TOKEN_NEWLINE} se vydá jen za řádkem s~aspoň jedním tokenem.
+Otevřené závorky počítá \id{paren_depth}. Uvnitř nich je konec řádku bílým
+znakem a~každý další fyzický řádek musí být odsazený hlouběji než začátek
+logického řádku. Na začátku logického řádku mimo závorky se počet mezer
+porovná s~vrcholem \id{indent_stack}. Hlubší odsazení vydá \id{TOKEN_INDENT},
+mělčí jeden \id{TOKEN_DEDENT} za každou uzavřenou úroveň. Chybou je mělčí
+odsazení, které neodpovídá žádné dřívější úrovni, a~tabulátor v~odsazení. Na
+konci vstupu lexer vydá \id{TOKEN_NEWLINE}, pokud měl poslední řádek aspoň
+jeden token, pak zbývající \id{TOKEN_DEDENT} a~nakonec \id{TOKEN_EOF}.
 
-Na začátku každého logického řádku mimo závorky lexer porovná počet mezer
-s~vrcholem zásobníku \id{indent_stack}. Při hlubším odsazení vydá
-\id{TOKEN_INDENT}, při mělčím postupně jeden \id{TOKEN_DEDENT} za každou
-uzavřenou úroveň. Mělčí odsazení, které neodpovídá žádné dřívější úrovni, je
-lexikální chyba. Na konci vstupu lexer vydá \id{TOKEN_NEWLINE}, pokud měl
-poslední řádek aspoň jeden token, potom zbývající \id{TOKEN_DEDENT} a~nakonec
-\id{TOKEN_EOF}.
-
-Lexikální chybou je také tabulátor v~odsazení. Po chybě lexer na všechna další
-volání vrací jen \id{TOKEN_EOF} a~\id{lexer_status()} vrátí kód~1, při chybě
-čtení nebo nedostatku paměti kód~99.
+Po chybě lexer vrací už jen \id{TOKEN_EOF} a~\id{lexer_status()} vrátí kód~1.
+Při chybě čtení nebo nedostatku paměti vrátí kód~99.
 
 \subsection{Konečný automat}
 \begin{osnova}[Adam Pytlík, \#5, celkem 1 strana na šířku]

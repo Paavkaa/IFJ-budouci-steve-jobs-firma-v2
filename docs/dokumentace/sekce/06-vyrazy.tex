@@ -8,41 +8,39 @@
 
 % algoritmus
 Výrazy zpracovává precedenční syntaktická analýza podle přednášky
-IFJ~VIII~\cite{ifj-prednaska-08} nad zásobníkem terminálů,
-neterminálů~\texttt{E} a~značek začátku handle se zarážkou~\texttt{\$} na dně.
-Buňka tabulky~\ref{tab:precedence} se vybírá podle terminálu nejblíže vrcholu
-a~vstupního tokenu: \texttt{\textless} vloží značku za tento terminál a~token
-přesune, \texttt{=} ho přesune bez značky a~\texttt{\textgreater} zredukuje
-handle nad nejvyšší značkou.
-Na konci výrazu se zredukuje zbytek zásobníku a~musí na něm zůstat právě
-\texttt{\$}~\texttt{E}.
+IFJ~VIII~\cite{ifj-prednaska-08}. Na zásobníku jsou terminály,
+neterminály~\texttt{E} a~značky začátku handle, na dně zarážka~\texttt{\$}.
+Buňku tabulky~\ref{tab:precedence} určuje terminál nejblíže vrcholu
+a~vstupní token. \texttt{\textless} vloží za terminál značku a~token přesune,
+\texttt{=} ho přesune bez značky, \texttt{\textgreater} zredukuje handle nad
+nejvyšší značkou. Na konci výrazu se zredukuje zbytek zásobníku a~musí na něm
+zůstat právě \texttt{\$}~\texttt{E}.
 % hranice výrazu
-Tokeny se čtou přes okno náhledu LL~parseru, takže první token za výrazem,
-např.~konec řádku, \texttt{then} nebo \texttt{)}, kterou výraz neotevřel, zůstane nespotřebovaný; LL~parser dostane kořen AST
-a~pokračuje od tohoto tokenu.
+Tokeny se čtou přes okno náhledu LL~parseru. První token za výrazem proto
+zůstane nespotřebovaný, např.~konec řádku, \texttt{then} nebo \texttt{)}
+neotevřená výrazem. LL~parser od něj pokračuje s~kořenem AST.
 
 % unární mínus, FUNEXP, VALMEM, BOOLTHEN
-Mínus parser označí jako \texttt{-u}, pokud před ním nestojí operand ani
-\texttt{)}; unární plus nepodporuje.
-Volání funkce i~s~argumenty (FUNEXP) zpracuje parser jako jediný
-operand~\texttt{i}; řetěz členů (VALMEM) připojí k~jakémukoli operandu, za
-\texttt{)} až k~\texttt{E} vzniklému redukcí \texttt{( E )}, takže do tabulky
-nejde ani jedno.
+Mínus je unární (\texttt{-u}), pokud před ním nestojí operand ani
+\texttt{)}. Unární plus podporován není.
+Volání funkce i~s~argumenty (FUNEXP) je jediný operand~\texttt{i}. Řetěz
+členů (VALMEM) se připojí k~operandu, za \texttt{)} až k~\texttt{E}
+z~redukce \texttt{( E )}. V~tabulce tak není ani jedno.
 Rozšíření BOOLTHEN přidává unární \texttt{!} se stejným řádkem tabulky jako
-\texttt{-u} a~pod operátory rovnosti dvě nové levě asociativní hladiny,
-z~nichž \texttt{\&\&} váže silněji než \texttt{\textbar\textbar}.
+\texttt{-u}. Pod operátory rovnosti přidává dvě levě asociativní hladiny,
+\texttt{\&\&} přitom váže silněji než \texttt{\textbar\textbar}.
 
 % chybové buňky
-Prázdné buňky i~handle bez redukčního pravidla vedou na chybu~2, protože
-buňka rozhoduje jen o~sousedství dvou symbolů; typovou chybu~6 lze poznat až
-nad hotovým výrazem.
+Prázdná buňka i~handle bez pravidla vedou na chybu~2, protože buňka posuzuje
+jen sousedství dvou symbolů. Typovou chybu~6 lze poznat až nad hotovým
+výrazem.
 % AST
 Binární a~unární pravidla vytvoří uzel AST s~pozicí operátoru, literál
-\texttt{()} uzel s~pozicí \texttt{(}; pravidla \texttt{E}~$\to$~\texttt{i}
-a~\texttt{E}~$\to$~\texttt{( E )} nový uzel nevytvářejí: operand je hotový
-už od přesunu a~závorky určují jen tvar stromu.
-Každá redukce vloží na zásobník \texttt{E} ukazující na výsledný uzel, takže
-kořenem AST výrazu je poslední zbylé~\texttt{E}.
+\texttt{()} uzel s~pozicí \texttt{(}. Pravidla \texttt{E}~$\to$~\texttt{i}
+a~\texttt{E}~$\to$~\texttt{( E )} uzel nevytvářejí. Operand je hotový už po
+přesunu a~závorky určují jen tvar stromu. Každá redukce vloží na zásobník
+\texttt{E} s~ukazatelem na výsledný uzel, kořenem AST je tedy poslední
+zbylé~\texttt{E}.
 
 \subsection{Precedenční tabulka}
 V~tabulce~\ref{tab:precedence} odpovídá řádek terminálu nejblíže vrcholu
@@ -93,8 +91,3 @@ operand ani \texttt{)}. Unární plus parser nepodporuje.
   \end{tabular}
 \end{table}
 
-\subsection{Redukční pravidla}
-\begin{osnova}[Vojtěch Tmej, nepovinné, cca 1/3 strany, podklad \id{docs/pravidla_redukce.md}; vynechat, pokud chybí místo]
-  \item \rozsah{výčet pravidel}
-  \item \rozsah{1 věta} co se při redukci stane (vznik uzlu AST)
-\end{osnova}
