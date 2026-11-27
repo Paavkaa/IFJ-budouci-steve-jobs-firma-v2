@@ -1,0 +1,51 @@
+% Sémantická analýza. Vlastník: Vojtěch Tmej (#132 a navazující).
+% Celkem 1/3–1/2 strany.
+% Bloky osnova jsou témata k rozepsání, ne text; po rozepsání blok smazat.
+\section{Sémantická analýza}
+
+% průchody nad AST
+Sémantická analýza prochází AST dvakrát, protože funkci lze volat před
+definicí i~vzájemně rekurzivně. První průchod uloží signatury všech funkcí
+včetně rozšiřujících metod (\mbox{EXTKW}) do tabulky funkcí. Zároveň
+zkontroluje, co plyne z~hlaviček: jedinečnost jmen funkcí a~parametrů a~právě
+jednu \texttt{@main} bez parametrů s~typem \texttt{Unit}. Potom Tarjanův
+algoritmus najde cykly v~grafu volání, protože funkce v~cyklu musí mít
+uvedený návratový typ. Druhý průchod kontroluje těla a~odvozuje chybějící
+návratové typy. Tělo, jehož typ už jiná funkce potřebuje, zkontroluje
+přednostně.
+
+% kontroly a návratové kódy
+Chyba~3 je nedefinovaná proměnná, funkce nebo člen typu či chybějící
+\texttt{@main}. Chyba~4 je dvojí definice proměnné v~bloku, funkce nebo
+parametru. Chyba~5 je špatný počet či typ argumentů nebo \texttt{@main}
+s~parametrem. Chyba~6 je typová nekompatibilita operandů, přiřazení,
+inicializace, návratové hodnoty, podmínky nebo mezí rozsahu, dále
+neodvoditelný typ, funkce v~cyklu bez návratového typu a~\texttt{@main}
+s~jiným typem než \texttt{Unit}. Chyba~7 je zápis do \texttt{val},
+parametru nebo řídicí proměnné \texttt{for}. Chyba~10 je holé
+\texttt{return} mimo funkci s~explicitním typem \texttt{Unit} a~nulový krok
+rozsahu.
+Připadá-li v~úvahu více kódů, má podle specifikace přednost konkrétnější,
+tedy vyšší: \texttt{val x:\ Int = 1; x = \textquotedbl a\textquotedbl}
+vrátí~7 a~\texttt{foo(\textquotedbl a\textquotedbl{} + 1)} vrátí~6.
+\texttt{foo(1.5)} pro parametr typu \texttt{Int} ale vrátí~5. Špatný typ
+argumentu je totiž samostatná kategorie, ne typová chyba ve výrazu.
+
+% typy a konverze
+Typ výrazu se určuje zdola nahoru a~zapisuje do \texttt{Node.type}, generátor
+kódu ho jen čte. Jedinou implicitní konverzí je
+\texttt{Int}~$\to$~\texttt{Double}. Vyjadřuje ji vložený uzel
+\texttt{N\_CAST}, který generátor přeloží na \texttt{INT2FLOATS}. Typ operace
+se určí před vložením převodu, takže \texttt{val d:\ Double = 5 / 2} převede
+až celočíselný výsledek~2.
+
+% rozsahy a tabulka symbolů
+Zásobník rozsahů vytváří a~ruší \texttt{main.c}, používá ho ale jen
+sémantická analýza. Proměnná se do nejvnitřnějšího rozsahu vloží až po
+kontrole svého inicializátoru. Hledá se zevnitř ven, takže \texttt{val x = x}
+najde vnější~\texttt{x}.
+
+% co neumí
+Analýza hlásí jen první chybu. Nulový krok rozsahu pozná jen u~literálu,
+jinak program skončí za běhu chybou~40. Typy z~neimplementovaných rozšíření
+ALGEBDT a~LISTS nezná.

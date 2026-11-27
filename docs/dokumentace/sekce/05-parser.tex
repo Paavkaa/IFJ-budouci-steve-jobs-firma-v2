@@ -1,0 +1,168 @@
+% Syntaktická analýza, LL gramatika a LL tabulka (Zadání §2.2 s. 4, §5 s. 9).
+% Vlastník: Adam Pytlík (parser.c #153, gramatika, tabulka – #11, #12).
+% Celkem: text 1/3–1/2 + gramatika 1–1,5 + tabulka 1,5–2 strany na šířku.
+% Bloky osnova jsou témata k rozepsání, ne text; po rozepsání blok smazat.
+% Gramatiku i tabulku tvoří tým ručně (Zadání §4, s. 8).
+
+\section{Syntaktická analýza}\label{sec:syntakticka}
+
+Parser je napsán rekurzivním sestupem, každému neterminálu
+odpovídá jedna funkce vybírající pravidlo podle momentálního tokenu.
+Toto vede k intuitivnějšímu a přehlednějšímu návrhu. Tabulkový
+přístup by se hodil pro situace, kdy je potřeba udělat rozhodnutí na
+základě většího množství tokenů, zde ale parser vyžaduje náhled pouze do
+jednoho tokenu (až na pár výjimek, kde potřebuje 2).
+
+Začátek výrazu parser pozná podle kontextu pravidla, případně na začátku
+příkazu pomocí \id{parser_can_start_expr()}, a~zavolá
+\id{parser_parse_expr()}, která vrátí kořen podstromu \id{Node*}.
+Analýza výrazu se zastaví na oddělovači, klíčovém slově mimo výraz
+nebo když operand skončil blokem a~následující token už výraz neprodlužuje,
+ten zůstane nezpracovaný pro rekurzivní sestup.
+    
+Konflikty řeší priorita pravidel a~náhled na druhý token. Dangling else se
+váže k~nejbližšímu neukončenému \id{if} se shodným odsazením a pravidlo~66 dává
+přednost řetězení \id{else if}.
+
+Uzly vznikají přes \id{parser_make_node()} hned po
+rozpoznání hlavičky konstrukce, uzly výrazů až při redukci a~interpolovaný
+řetězec staví samostatná funkce \id{parse_interp()}.
+
+Mimo gramatiku parser ověří \id{"ifj26"} v~prologu,
+kontextová slova \id{"to"}, \id{"until"} a~\id{"by"}, koncovou čárku, zákaz
+operátoru na začátku řádku a~zarovnání \id{else}.
+
+Při syntaktické chybě se uvolní náhledový buffer i~aréna AST
+a~\id{parser_parse()} vrátí~2.
+
+\subsection{LL gramatika}\label{sec:ll-gramatika}
+
+Neterminály píšeme ve špičatých závorkách, terminály s~prefixem \id{TOKEN\_},
+prázdný řetězec symbolem $\varepsilon$. Pravidla jsou číslována stejně jako
+v~LL tabulce (podkapitola~\ref{sec:ll-tab}).
+
+{\small
+\begin{longtable}{@{}r@{\hspace{1.5em}}l@{}}
+\toprule
+\endfirsthead
+\toprule
+\endhead
+\bottomrule
+\endfoot
+  1 & \id{<prog>} $\to$ \id{<prolog>} \id{<after\_prolog>} \\
+  2 & \id{<prolog>} $\to$ \id{TOKEN\_IMPORT} \id{TOKEN\_ID} \id{TOKEN\_DOT} \id{TOKEN\_MUL} \\
+  3 & \id{<after\_prolog>} $\to$ \id{TOKEN\_NEWLINE} \id{<top\_level>} \id{TOKEN\_EOF} \\
+  4 & \id{<after\_prolog>} $\to$ \id{TOKEN\_EOF} \\
+  5 & \id{<top\_level>} $\to$ \id{<func\_def>} \id{<top\_level>} \\
+  6 & \id{<top\_level>} $\to$ \id{<ext\_def>} \id{<top\_level>} \\
+  7 & \id{<top\_level>} $\to$ $\varepsilon$ \\
+  8 & \id{<func\_def>} $\to$ \id{<opt\_main>} \id{TOKEN\_DEF} \id{<func\_head>} \id{<body>} \\
+  9 & \id{<opt\_main>} $\to$ \id{TOKEN\_AT\_MAIN} \id{<main\_eol>} \\
+ 10 & \id{<opt\_main>} $\to$ $\varepsilon$ \\
+ 11 & \id{<main\_eol>} $\to$ \id{TOKEN\_NEWLINE} \\
+ 12 & \id{<main\_eol>} $\to$ $\varepsilon$ \\
+ 13 & \id{<func\_head>} $\to$ \id{TOKEN\_ID} \id{<params>} \id{<opt\_return\_type>} \\
+ 14 & \id{<params>} $\to$ \id{<paren\_group>} \id{<params\_rest>} \\
+ 15 & \id{<params>} $\to$ $\varepsilon$ \\
+ 16 & \id{<params\_rest>} $\to$ \id{<paren\_group>} \id{<params\_rest>} \\
+ 17 & \id{<params\_rest>} $\to$ $\varepsilon$ \\
+ 18 & \id{<paren\_group>} $\to$ \id{TOKEN\_LPAR} \id{<opt\_param\_list>} \id{TOKEN\_RPAR} \\
+ 19 & \id{<opt\_param\_list>} $\to$ \id{<param>} \id{<param\_rest>} \\
+ 20 & \id{<opt\_param\_list>} $\to$ $\varepsilon$ \\
+ 21 & \id{<param>} $\to$ \id{TOKEN\_ID} \id{TOKEN\_COLON} \id{<type>} \\
+ 22 & \id{<param\_rest>} $\to$ \id{TOKEN\_COMMA} \id{<comma\_rest>} \\
+ 23 & \id{<param\_rest>} $\to$ $\varepsilon$ \\
+ 24 & \id{<comma\_rest>} $\to$ \id{<param>} \id{<param\_rest>} \\
+ 25 & \id{<comma\_rest>} $\to$ $\varepsilon$ \\
+ 26 & \id{<opt\_return\_type>} $\to$ \id{TOKEN\_COLON} \id{<type>} \\
+ 27 & \id{<opt\_return\_type>} $\to$ $\varepsilon$ \\
+ 28 & \id{<type>} $\to$ \id{TOKEN\_INT} \\
+ 29 & \id{<type>} $\to$ \id{TOKEN\_DOUBLE} \\
+ 30 & \id{<type>} $\to$ \id{TOKEN\_STRING} \\
+ 31 & \id{<type>} $\to$ \id{TOKEN\_UNIT} \\
+ 32 & \id{<type>} $\to$ \id{TOKEN\_BOOLEAN} \\
+ 33 & \id{<body>} $\to$ \id{TOKEN\_ASSIGN} \id{<body\_rest>} \\
+ 34 & \id{<body\_rest>} $\to$ \id{<expr>} \id{TOKEN\_NEWLINE} \\
+ 35 & \id{<body\_rest>} $\to$ \id{TOKEN\_NEWLINE} \id{<block>} \\
+ 36 & \id{<block>} $\to$ \id{TOKEN\_INDENT} \id{<stmt\_list>} \id{TOKEN\_DEDENT} \\
+ 37 & \id{<stmt\_list>} $\to$ \id{<stmt>} \id{<stmt\_end>} \\
+ 38 & \id{<stmt>} $\to$ \id{<var\_def>} \\
+ 39 & \id{<stmt>} $\to$ \id{<id\_stmt>} \\
+ 40 & \id{<stmt>} $\to$ \id{<expr>} \\
+ 41 & \id{<stmt>} $\to$ \id{<return\_stmt>} \\
+ 42 & \id{<stmt>} $\to$ \id{<if\_stmt>} \\
+ 43 & \id{<stmt>} $\to$ \id{<while\_stmt>} \\
+ 44 & \id{<stmt>} $\to$ \id{<for\_stmt>} \\
+ 45 & \id{<stmt\_end>} $\to$ \id{TOKEN\_NEWLINE} \id{<after\_nl>} \\
+ 46 & \id{<stmt\_end>} $\to$ \id{TOKEN\_SEMICOLON} \id{<after\_semi>} \\
+ 47 & \id{<stmt\_end>} $\to$ \id{<stmt\_list>} \\
+ 48 & \id{<stmt\_end>} $\to$ $\varepsilon$ \\
+ 49 & \id{<after\_nl>} $\to$ \id{<stmt\_list>} \\
+ 50 & \id{<after\_nl>} $\to$ $\varepsilon$ \\
+ 51 & \id{<after\_semi>} $\to$ \id{<stmt>} \id{<stmt\_end>} \\
+ 52 & \id{<after\_semi>} $\to$ \id{TOKEN\_NEWLINE} \id{<after\_nl>} \\
+ 53 & \id{<after\_semi>} $\to$ $\varepsilon$ \\
+ 54 & \id{<var\_def>} $\to$ \id{TOKEN\_VAL} \id{<var\_decl>} \\
+ 55 & \id{<var\_def>} $\to$ \id{TOKEN\_VAR} \id{<var\_decl>} \\
+ 56 & \id{<var\_decl>} $\to$ \id{TOKEN\_ID} \id{<opt\_annotation>} \id{TOKEN\_ASSIGN} \id{<expr>} \\
+ 57 & \id{<opt\_annotation>} $\to$ \id{TOKEN\_COLON} \id{<type>} \\
+ 58 & \id{<opt\_annotation>} $\to$ $\varepsilon$ \\
+ 59 & \id{<id\_stmt>} $\to$ \id{TOKEN\_ID} \id{TOKEN\_ASSIGN} \id{<expr>} \\
+ 60 & \id{<if\_stmt>} $\to$ \id{TOKEN\_IF} \id{<expr>} \id{TOKEN\_THEN} \id{<branch\_body>} \id{<else\_part>} \\
+ 61 & \id{<else\_part>} $\to$ \id{TOKEN\_ELSE} \id{<else\_next>} \\
+ 62 & \id{<else\_part>} $\to$ \id{TOKEN\_NEWLINE} \id{<after\_nl\_else>} \\
+ 63 & \id{<else\_part>} $\to$ $\varepsilon$ \\
+ 64 & \id{<after\_nl\_else>} $\to$ \id{TOKEN\_ELSE} \id{<else\_next>} \\
+ 65 & \id{<else\_next>} $\to$ \id{<branch\_body>} \\
+ 66 & \id{<else\_next>} $\to$ \id{<if\_stmt>} \\
+ 67 & \id{<while\_stmt>} $\to$ \id{TOKEN\_WHILE} \id{<expr>} \id{TOKEN\_DO} \id{<branch\_body>} \\
+ 68 & \id{<return\_stmt>} $\to$ \id{TOKEN\_RETURN} \id{<return\_rest>} \\
+ 69 & \id{<return\_rest>} $\to$ \id{<expr>} \\
+ 70 & \id{<return\_rest>} $\to$ $\varepsilon$ \\
+ 71 & \id{<branch\_body>} $\to$ \id{<inline\_stmt>} \\
+ 72 & \id{<branch\_body>} $\to$ \id{TOKEN\_NEWLINE} \id{<block>} \\
+ 73 & \id{<inline\_stmt>} $\to$ \id{<id\_stmt>} \\
+ 74 & \id{<inline\_stmt>} $\to$ \id{<return\_stmt>} \\
+ 75 & \id{<inline\_stmt>} $\to$ \id{<if\_stmt>} \\
+ 76 & \id{<inline\_stmt>} $\to$ \id{<while\_stmt>} \\
+ 77 & \id{<inline\_stmt>} $\to$ \id{<for\_stmt>} \\
+ 78 & \id{<inline\_stmt>} $\to$ \id{<expr>} \\
+ 79 & \id{<for\_stmt>} $\to$ \id{TOKEN\_FOR} \id{<for\_head>} \id{TOKEN\_DO} \id{<branch\_body>} \\
+ 80 & \id{<for\_head>} $\to$ \id{<generator>} \id{<inline\_guards>} \\
+ 81 & \id{<for\_head>} $\to$ \id{TOKEN\_NEWLINE} \id{TOKEN\_INDENT} \id{<generator>} \id{TOKEN\_NEWLINE} \\*
+     & \hspace{2em}\id{<multiline\_guards>} \id{TOKEN\_DEDENT} \\
+ 82 & \id{<generator>} $\to$ \id{TOKEN\_ID} \id{TOKEN\_LEFT\_ARROW} \id{<expr>} \id{<range\_op>} \id{<expr>} \id{<opt\_step>} \\
+ 83 & \id{<range\_op>} $\to$ \id{TOKEN\_ID} \\
+ 84 & \id{<opt\_step>} $\to$ \id{TOKEN\_ID} \id{<expr>} \\
+ 85 & \id{<opt\_step>} $\to$ $\varepsilon$ \\
+ 86 & \id{<inline\_guards>} $\to$ \id{<guard>} \id{<inline\_guards>} \\
+ 87 & \id{<inline\_guards>} $\to$ $\varepsilon$ \\
+ 88 & \id{<multiline\_guards>} $\to$ \id{<guard>} \id{TOKEN\_NEWLINE} \id{<multiline\_guards>} \\
+ 89 & \id{<multiline\_guards>} $\to$ $\varepsilon$ \\
+ 90 & \id{<guard>} $\to$ \id{TOKEN\_IF} \id{<expr>} \\
+ 91 & \id{<ext\_def>} $\to$ \id{TOKEN\_EXTENSION} \id{TOKEN\_LPAR} \id{<param>} \id{TOKEN\_RPAR} \id{TOKEN\_NEWLINE} \id{<ext\_body>} \\
+ 92 & \id{<ext\_body>} $\to$ \id{TOKEN\_INDENT} \id{<ext\_list>} \id{TOKEN\_DEDENT} \\
+ 93 & \id{<ext\_list>} $\to$ \id{<ext\_method>} \id{<ext\_list\_rest>} \\
+ 94 & \id{<ext\_list\_rest>} $\to$ \id{<ext\_method>} \id{<ext\_list\_rest>} \\
+ 95 & \id{<ext\_list\_rest>} $\to$ $\varepsilon$ \\
+ 96 & \id{<ext\_method>} $\to$ \id{TOKEN\_DEF} \id{<func\_head>} \id{<body>} \\
+\end{longtable}
+}
+
+\subsection{LL tabulka}\label{sec:ll-tab}
+
+Tabulka má na řádcích neterminály a~ve sloupcích terminály; buňka obsahuje
+číslo pravidla, kterým se neterminál při daném tokenu rozvine, prázdná buňka
+znamená syntaktickou chybu. Sloupce \id{TYPE} a~\id{EXPR} jsou sloučené,
+kvůli úspoře místa. Buňky se dvěma pravidly označují konflikt, který je řešen způsobem,
+jak popisuje sekce~\ref{sec:syntakticka}. Neterminál \id{<expr>} vlastní řádek nemá: jeho analýzu přebírá precedenční
+analyzátor z~kapitoly~\ref{sec:vyrazy}.
+
+\begin{landscape}
+  \begin{figure}[p]
+    \centering
+    \includegraphics[width=\linewidth,height=0.92\textheight,keepaspectratio]{LL_table}
+    \caption{LL tabulka gramatiky~\ref{sec:ll-gramatika}}
+    \label{fig:ll-tab}
+  \end{figure}
+\end{landscape}

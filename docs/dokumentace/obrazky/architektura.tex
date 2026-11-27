@@ -1,0 +1,114 @@
+% Blokové schéma architektury překladače (sekce 03-architektura.tex).
+% Vkládá se v měřítku 1:1 (šířka pod 16 cm, nejmenší písmo 8 pt).
+% Překlad: pdflatex architektura.tex -> architektura.pdf
+\documentclass[tikz,border=2pt]{standalone}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[strings]{underscore}
+\usetikzlibrary{arrows.meta}
+
+\newcommand{\soubor}[1]{{\footnotesize\ttfamily\color{black!65}#1}}
+
+\begin{document}
+\begin{tikzpicture}[
+    font=\small,
+    >={Stealth[length=2.4mm]},
+    modul/.style={draw, thick, rounded corners=2pt, fill=blue!6,
+                  minimum width=4.0cm, minimum height=1.3cm, align=center},
+    vedlejsi/.style={draw, thick, rounded corners=2pt, fill=orange!10,
+                     minimum width=3.2cm, align=center, inner sep=4pt},
+    io/.style={draw, thick, fill=gray!12, minimum width=1.4cm,
+               minimum height=0.8cm, align=center, font=\small\ttfamily},
+    data/.style={->, very thick},
+    rizeni/.style={<->, dashed, blue!60!black},
+    chyba/.style={->, densely dotted, thick, red!70!black},
+    popis/.style={font=\footnotesize, align=right, anchor=east, xshift=-4pt},
+    volani/.style={font=\footnotesize\ttfamily, blue!60!black, align=center},
+]
+
+% --- hlavní řetězec (datový tok shora dolů) ---
+\node[io, minimum width=2.0cm] (stdin) at (0,0) {stdin};
+\node[modul] (lex) at (0,-1.9)
+  {\textbf{Lexikální analyzátor}\\
+   {\footnotesize konečný automat}\\ \soubor{lexer.c}};
+\node[modul] (par) at (0,-4.1)
+  {\textbf{Syntaktický analyzátor}\\
+   {\footnotesize LL, rekurzivní sestup}\\ \soubor{parser.c, ast.c}};
+\node[modul] (sem) at (0,-6.7)
+  {\textbf{Sémantická analýza}\\
+   {\footnotesize 2 průchody, typy a konverze}\\
+   \soubor{semantic.c}\\[-2pt] \soubor{semantic_expr.c}};
+\node[modul] (gen) at (0,-9.25)
+  {\textbf{Generátor kódu}\\
+   {\footnotesize průchod typovaným AST}\\ \soubor{codegen.c}};
+\node[io, minimum width=2.0cm] (stdout) at (0,-11.2) {stdout};
+
+\draw[data] (stdin) -- (lex)
+  node[midway, popis] {zdrojový text IFJ26};
+\draw[data] (lex) -- (par)
+  node[midway, popis] {tokeny \texttt{token_t}\\(na vyžádání parseru)};
+\draw[data] (par) -- (sem)
+  node[midway, popis] {AST (\texttt{Node*})};
+\draw[data] (sem) -- (gen)
+  node[midway, popis] {AST doplněný o~typy\\(\texttt{Node.type}, \texttt{N_CAST})};
+\draw[data] (gen) -- (stdout)
+  node[midway, popis] {program v~IFJcode26};
+
+% --- vedlejší moduly ---
+\node[vedlejsi, minimum height=1.5cm] (expr) at (5.1,-4.1)
+  {\textbf{Parser výrazů}\\
+   {\footnotesize precedenční analýza}\\ \soubor{parser_expr.c}};
+\node[vedlejsi, minimum height=2.4cm] (tab) at (5.1,-6.7)
+  {\textbf{Tabulka symbolů}\\
+   {\footnotesize zásobník rozsahů,}\\[-2pt]
+   {\footnotesize tabulka funkcí,}\\[-2pt]
+   {\footnotesize hashtabulka TRP-izp}\\
+   \soubor{symtable.c,}\\[-2pt] \soubor{hashtable.c}};
+
+\draw[->, thick] ([yshift=4pt]par.east) -- ([yshift=4pt]expr.west)
+  node[midway, above, font=\footnotesize] {tokeny};
+\draw[<-, thick] ([yshift=-4pt]par.east) -- ([yshift=-4pt]expr.west)
+  node[midway, below, font=\footnotesize, align=center] {podstrom\\výrazu};
+\draw[->, thick] ([yshift=4pt]sem.east) -- ([yshift=4pt]tab.west)
+  node[midway, above, font=\footnotesize, align=center] {vložení,\\hledání};
+\draw[<-, thick] ([yshift=-4pt]sem.east) -- ([yshift=-4pt]tab.west)
+  node[midway, below, font=\footnotesize, align=center] {záznamy\\symbolů};
+
+% --- řídicí modul ---
+\node[draw, thick, rounded corners=2pt, fill=green!8, minimum width=2.4cm,
+      minimum height=8.95cm, align=center] (main) at (-6.3,-5.575)
+  {\textbf{Řídicí modul}\\ \soubor{main.c}\\[10pt]
+   \footnotesize spouští fáze\\ \footnotesize postupně,\\
+   \footnotesize první chyba\\ \footnotesize ukončí překlad\\[10pt]
+   \footnotesize vytváří a~ruší\\ \soubor{ScopeStack}};
+
+\foreach \m/\fn/\kod in {
+    lex/{lexer_init(stdin)\\lexer_status()}/{řádek, sloupec},
+    par/{parser_parse()}/{kód 0, 1, 2, 3, 99},
+    sem/{semantic_analyze(\\program, scopes)}/{kód 0, 3--10, 99},
+    gen/{codegen_generate(\\program, stdout)}/{kód 0, 99}} {
+  \draw[rizeni] (main.east |- \m.west) -- (\m.west)
+    node[midway, above, volani] {\fn}
+    node[midway, below, font=\footnotesize, blue!60!black] {\kod};
+}
+
+% --- výstupy: návratový kód a chybová hlášení ---
+\node[io, font=\small] (exit) at (-6.7,-11.2) {návratový\\[-2pt]kód};
+\draw[data] (main.south -| exit) -- (exit);
+
+\node[io] (stderr) at (7.2,-11.2) {stderr};
+\draw[chyba] ([xshift=1.4cm]par.south) -- ++(0,-0.5) -| (stderr.north);
+\draw[chyba] ([xshift=1.4cm]sem.south) -- ++(0,-0.6) -| (stderr.north);
+\draw[chyba] ([xshift=1.4cm]gen.south) -- ++(0,-0.45) -| (stderr.north);
+\draw[chyba] ([xshift=0.9cm]main.south) -- ++(0,-1.95) -| (stderr.south);
+
+% --- legenda ---
+\node[draw, rounded corners=2pt, fill=white, align=left, font=\footnotesize,
+      anchor=north east, inner sep=4pt] at (stderr.east |- 0,0.4) {%
+  \tikz[baseline=-3pt]\draw[data] (0,0) -- (0.7,0); datový tok\\
+  \tikz[baseline=-3pt]\draw[rizeni] (0,0) -- (0.7,0); volání a~návratový kód\\
+  \tikz[baseline=-3pt]\draw[chyba] (0,0) -- (0.7,0); chybové hlášení};
+
+\end{tikzpicture}
+\end{document}

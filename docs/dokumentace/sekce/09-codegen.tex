@@ -1,0 +1,50 @@
+% Generování cílového kódu IFJcode26. Vlastník: Denis Pyš.
+% Celkem 1/3–1/2 strany.
+% Bloky osnova jsou témata k rozepsání, ne text; po rozepsání blok smazat.
+
+\section{Generování cílového kódu}
+
+% vstup a výstup
+Na vstupu jde AST po sémantické analýze, která doplnila návratové typy funkcí
+a~typy výrazů \id{Node.type}. Výstup jde průběžně na \id{stdout}. \id{main} ho
+volá jen, když parser i~sémantika vrátily~0, takže chybný program nic
+nevypíše.
+
+% rozvržení programu
+Program je rozvržen tak, že na začátku má \id{.IFJcode26} a~tři pomocné
+proměnné (\id{GF@\%tmp}, \id{\%lhs}, \id{\%rhs}), pak \id{CREATEFRAME},
+\id{CALL} na hlavní funkci a~\id{EXIT int@0}. Za tím jsou funkce, každá má
+\id{LABEL \$jméno}, \id{PUSHFRAME}, tělo, \id{POPFRAME}, \id{RETURN}.
+
+% rámce a volání
+Volající: \id{CREATEFRAME}, argumenty do \id{TF@\%p1}\dots\id{\%pn},
+\id{CALL}. Volaný: \id{PUSHFRAME} udělá z~\id{TF} jeho \id{LF}, takže funguje
+rekurze a~má vlastní rámec. Argumenty jdou nejdříve na datový zásobník, když
+argument není jednoduchá hodnota, a~pak až do \id{TF}, jinak by ho vnořené
+volání přepsalo. Návratová hodnota je jedna na datovém zásobníku. Funkce typu
+\id{Unit} nevrací nic, nepoužitý výsledek skončí v~\id{GF@\%tmp}.
+
+% řídicí struktury
+Čítač návěští na celý program je jen jeden. Podmínky se testují přes
+\id{PUSHS bool@false} a~\id{JUMPIFEQS}. \id{if} jako výraz má stejné
+rozvržení, jen každá větev nechá hodnotu na zásobníku. \id{for}: mez a~krok
+se vyhodnotí jednou. Krok, který není literál, se za běhu testuje na nulu
+a~směr se hodnotí podle znaménka kroku.
+
+% DEFVAR v cyklech
+Druhý \id{DEFVAR} stejné proměnné je v~interpretu chyba~52, takže nesmí být
+v~cyklu. \id{declare_locals} projde tělo funkce a~všechny lokály deklaruje za
+\id{PUSHFRAME}. Lokál se jmenuje \id{jméno\$n}, takže zastíněná proměnná ve
+vnořeném bloku má vlastní.
+
+% vestavěné funkce a zkrácené vyhodnocení
+Vestavěné funkce se vkládají přímo do místa volání, bez \id{CALL}. Argumenty
+jdou do nového \id{TF}, výsledek je v~\id{TF@\%r}, pomocné \id{DEFVAR} jsou
+v~tom \id{TF}, proto jsou bezpečné v~cyklu. \id{\&\&} a~\id{||} se vyhodnocují
+zkráceně: když levý operand rozhodne, skočí se na \id{\%and<n>_short} a~pravý
+se nevyhodnotí.
+
+% co neumí
+Neumí rozšíření ALGEBDT, LAMBDAS a~LISTS (nemá celý překladač)
+a~optimalizace. Typy sám neodvozuje a~uzel bez známého typu nebo konstrukce
+skončí na \id{stderr} na kód~99.

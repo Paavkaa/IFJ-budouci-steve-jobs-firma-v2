@@ -1,0 +1,27 @@
+% Stručný popis modulů – informačně obohacující věta na dvojici .c/.h (Zadání §5, s. 9).
+% Každý řádek píše autor modulu (issue #85). Celkem 1/2 strany.
+% \osn{} poznámky v buňkách se po dopsání věty smažou.
+
+\section{Přehled modulů}
+
+\begin{osnova}[každý autor svůj řádek, \#85, celkem cca 1/2 strany]
+  \item \rozsah{1 věta na řádek, max. cca 25 slov} co modul dělá + co předává
+    dál nebo jaké rozhraní nabízí; ne „lexer provádí lexikální analýzu“
+\end{osnova}
+
+\begin{longtable}{>{\raggedright\arraybackslash\ttfamily}p{0.3\linewidth} p{0.62\linewidth}}
+  \toprule
+  \normalfont Soubory & Popis \\
+  \midrule
+  \endhead
+  lexer.c/.h, lexer_internal.h       & lexikální analyzátor, který ze zdrojového kódu vytváří tokeny, v lexer_internal.h jsou jeho vnitřní struktury. \\
+  parser.c/.h                        & Staví z~tokenů abstraktní syntaktický strom rekurzivním sestupem a~výrazy předává precedenčnímu analyzátoru. \\
+  parser_expr.c/.h, parser_expr_internal.h & precedenční analýza výrazů, která z tokenů staví AST. \\
+  ast.c/.h                           & Definuje uzly stromu a~jejich alokaci z~arény. \\
+  semantic.c/.h                      & dvouprůchodová sémantická kontrola (funkce, rozsahy, typy), která doplňuje typy do AST. \\
+  symtable.c/.h                      & zásobník rozsahů (jedna tabulka na blok, hledá se zevnitř ven) a~samostatná tabulka funkcí a~metod. Rozhraní \id{scope_stack_*} a~\id{func_table_*}, plní ji jen sémantika. \\
+  hashtable.c/.h                     & obecná hashovací tabulka s otevřenou adresací (TRP-izp), na které stojí tabulka symbolů. \\
+  codegen.c/.h                       & z~AST s~typy generuje IFJcode26 na \id{stdout}, rozhraní \id{codegen_generate}. \\
+  main.c                             & čte \id{stdin}, postupně volá parser, sémantiku a~generátor, vrací kód první fáze, která selhala. \\
+  \bottomrule
+\end{longtable}
