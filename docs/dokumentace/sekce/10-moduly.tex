@@ -19,7 +19,7 @@
   parser_expr.c/.h, parser_expr_internal.h & precedenční analýza výrazů, která z tokenů staví AST. \\
   ast.c/.h                           & Definuje uzly stromu a~jejich alokaci z~arény. \\
   semantic.c/.h                      & dvouprůchodová sémantická kontrola (funkce, rozsahy, typy), která doplňuje typy do AST. \\
-  symtable.c/.h                      & zásobník rozsahů (jedna tabulka na blok, hledá se zevnitř ven) a~samostatná tabulka funkcí a~metod. Rozhraní \id{scope_stack_*} a~\id{func_table_*}, plní ji jen sémantika. \\
+  symtable.c/.h                      & zásobník rozsahů (jedna tabulka na blok, hledá se zevnitř ven) a~samostatná tabulka funkcí a~metod, rozhraní \id{scope_stack_*} a~\id{func_table_*}, plní ji jen sémantika. \\
   hashtable.c/.h                     & obecná hashovací tabulka s otevřenou adresací (TRP-izp), na které stojí tabulka symbolů. \\
   codegen.c/.h                       & z~AST s~typy generuje IFJcode26 na \id{stdout}, rozhraní \id{codegen_generate}. \\
   main.c                             & čte \id{stdin}, postupně volá parser, sémantiku a~generátor, vrací kód první fáze, která selhala. \\
