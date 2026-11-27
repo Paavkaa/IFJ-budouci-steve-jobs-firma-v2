@@ -783,8 +783,8 @@ TEST_F(Ret, AnInferredReturnTypeIsWrittenIntoTheDefinition)
 
 TEST_F(Ret, AnInferredMethodReturnTypeIsWrittenIntoTheDefinition)
 {
-    Node* method = Method("twice", TY_UNKNOWN,
-                          Bin(TOKEN_MUL, Ident("value"), Int(2)), {});
+    Node* method =
+        Method("twice", TY_UNKNOWN, Bin(TOKEN_MUL, Ident("value"), Int(2)), {});
     method->ext_method.has_ret_type = false;
     Node* program =
         ProgramWithMain({Extension(Param("value", TY_INT), {method})});

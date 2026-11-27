@@ -1,0 +1,67 @@
+% Zdroj dokumentace.pdf (Zadání §5, s. 9).
+% Pokyny k obsahu a rozsahu jednotlivých sekcí: OSNOVA.md (není součástí PDF).
+% Překlad: make        -> dokumentace.pdf s osnovou (šedé body k rozepsání)
+%          make final  -> final/dokumentace.pdf bez osnovy (do archivu)
+
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[czech]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{pdflscape}
+% plovoucí objekty (tabulky, obrázky) nepřeskočí za začátek další sekce
+% ani podsekce
+\usepackage[section]{placeins}
+\let\puvodnisubsection\subsection
+\renewcommand{\subsection}{\FloatBarrier\puvodnisubsection}
+\usepackage{xcolor}
+\usepackage[strings]{underscore}
+\usepackage[hidelinks,unicode]{hyperref}
+
+\graphicspath{{obrazky/}}
+
+% Identifikátory se sází strojovým písmem (Zadání §5, s. 9): \id{TOKEN_ID}
+\newcommand{\id}[1]{\texttt{#1}}
+
+% Osnova: body k rozepsání, vysázené šedě. Ve finální verzi (make final,
+% definuje \finalni) se nevysází. Po rozepsání sekce blok osnova smazat.
+%   \begin{osnova}[vlastník, celkový rozsah]
+%     \item \rozsah{2–3 věty} téma
+%   \end{osnova}
+%   \osn{text}  – krátká poznámka v řádku (např. v buňce tabulky)
+\newif\ifosnova
+\ifdefined\finalni\osnovafalse\else\osnovatrue\fi
+\NewDocumentEnvironment{osnova}{o +b}
+  {\ifosnova
+     \par\begingroup\small\color{gray}\raggedright%
+     \IfValueT{#1}{\noindent\textbf{Osnova: #1}\par}%
+     \begin{itemize}\setlength{\itemsep}{0pt}#2\end{itemize}%
+     \endgroup
+   \fi}
+  {}
+\newcommand{\rozsah}[1]{\textbf{[#1]}\ }
+% \leavevmode: \color na začátku buňky p{} by jinak posunul účaří o řádek
+\newcommand{\osn}[1]{\ifosnova\leavevmode{\small\color{gray}#1}\fi}
+
+\begin{document}
+
+\input{sekce/01-titulni}
+\input{sekce/02-tym}
+\input{sekce/03-architektura}
+\input{sekce/04-lexer}
+\input{sekce/05-parser}
+\input{sekce/06-vyrazy}
+\input{sekce/07-semantika}
+\input{sekce/08-tabulka-symbolu}
+\input{sekce/09-codegen}
+\input{sekce/10-moduly}
+\input{sekce/11-ai}
+\input{sekce/12-literatura}
+
+\end{document}

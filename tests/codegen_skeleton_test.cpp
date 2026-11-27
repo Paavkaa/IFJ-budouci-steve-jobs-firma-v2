@@ -7,11 +7,15 @@
 
 using namespace cg;
 
-namespace {
+namespace
+{
 
-class SkeletonTest : public CodegenTest {};
+class SkeletonTest : public CodegenTest
+{
+};
 
-TEST_F(SkeletonTest, HeaderIsTheFirstLine) {
+TEST_F(SkeletonTest, HeaderIsTheFirstLine)
+{
     Output out = Generate(Program({Main("run", Block({}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
     ASSERT_FALSE(out.lines.empty());
@@ -19,9 +23,10 @@ TEST_F(SkeletonTest, HeaderIsTheFirstLine) {
     EXPECT_EQ(out.Count(".IFJcode26"), 1u);
 }
 
-TEST_F(SkeletonTest, EntryCallsMainUnderItsOwnNameAndThenExits) {
-    Output out = Generate(
-        Program({Func("helper", TY_UNIT, Block({})), Main("start", Block({}))}));
+TEST_F(SkeletonTest, EntryCallsMainUnderItsOwnNameAndThenExits)
+{
+    Output out = Generate(Program(
+        {Func("helper", TY_UNIT, Block({})), Main("start", Block({}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
     long call = out.Find("CALL $start");
     ASSERT_GE(call, 1);
@@ -29,7 +34,8 @@ TEST_F(SkeletonTest, EntryCallsMainUnderItsOwnNameAndThenExits) {
     EXPECT_EQ(out.lines[call + 1], "EXIT int@0");
 }
 
-TEST_F(SkeletonTest, FunctionsAreOnlyReachableThroughCall) {
+TEST_F(SkeletonTest, FunctionsAreOnlyReachableThroughCall)
+{
     // Every function label comes after the entry's EXIT, so falling through
     // from the entry never runs a function body.
     Output out = Generate(
@@ -43,7 +49,8 @@ TEST_F(SkeletonTest, FunctionsAreOnlyReachableThroughCall) {
     EXPECT_GT(out.Find("LABEL $last"), exit);
 }
 
-TEST_F(SkeletonTest, FunctionTakesOverAndReturnsItsFrame) {
+TEST_F(SkeletonTest, FunctionTakesOverAndReturnsItsFrame)
+{
     Output out = Generate(Program({Main("run", Block({}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
     long label = out.Find("LABEL $run");
@@ -54,12 +61,14 @@ TEST_F(SkeletonTest, FunctionTakesOverAndReturnsItsFrame) {
     EXPECT_EQ(out.lines[label + 3], "RETURN");
 }
 
-TEST_F(SkeletonTest, PrintsNothingTheProgramDoesNotAskFor) {
+TEST_F(SkeletonTest, PrintsNothingTheProgramDoesNotAskFor)
+{
     // Zadani 2.3: a single unexpected character fails the output comparison.
     Output out = Generate(
         Program({Func("helper", TY_UNIT, Block({})), Main("run", Block({}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
-    for (const std::string &line : out.lines) {
+    for (const std::string& line : out.lines)
+    {
         EXPECT_NE(line.rfind("WRITE", 0), 0u) << line;
         EXPECT_NE(line.rfind("DPRINT", 0), 0u) << line;
         EXPECT_NE(line, "BREAK");
@@ -68,30 +77,35 @@ TEST_F(SkeletonTest, PrintsNothingTheProgramDoesNotAskFor) {
     EXPECT_EQ(out.text.back(), '\n');
 }
 
-TEST_F(SkeletonTest, MissingMainIsAnInternalError) {
+TEST_F(SkeletonTest, MissingMainIsAnInternalError)
+{
     Output out = Generate(Program({Func("helper", TY_UNIT, Block({}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
     EXPECT_TRUE(out.text.empty());
 }
 
-TEST_F(SkeletonTest, SecondMainIsAnInternalError) {
+TEST_F(SkeletonTest, SecondMainIsAnInternalError)
+{
     Output out =
         Generate(Program({Main("one", Block({})), Main("two", Block({}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
-TEST_F(SkeletonTest, RejectsSomethingOtherThanAProgram) {
+TEST_F(SkeletonTest, RejectsSomethingOtherThanAProgram)
+{
     EXPECT_EQ(codegen_generate(nullptr, stdout), CODEGEN_ERR_INTERNAL);
     EXPECT_EQ(codegen_generate(Block({}), stdout), CODEGEN_ERR_INTERNAL);
 }
 
-TEST_F(SkeletonTest, UnsupportedTopLevelItemIsAnInternalError) {
-    Node *ext = New(N_VAR_DEF);
+TEST_F(SkeletonTest, UnsupportedTopLevelItemIsAnInternalError)
+{
+    Node* ext = New(N_VAR_DEF);
     Output out = Generate(Program({Main("run", Block({})), ext}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
-TEST_F(SkeletonTest, UnsupportedStatementIsAnInternalError) {
+TEST_F(SkeletonTest, UnsupportedStatementIsAnInternalError)
+{
     Output out = Generate(Program({Main("run", Block({New(N_ARG_LIST)}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }

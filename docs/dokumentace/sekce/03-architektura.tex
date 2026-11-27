@@ -1,0 +1,45 @@
+% Blokové schéma architektury s datovými toky (Zadání §5, s. 9).
+% Vlastník: Tereza Pavelková, issue #84. Celkem cca 1 strana (diagram 1/2 + text 1/3–1/2).
+% Bloky osnova jsou témata k rozepsání, ne text; po rozepsání blok smazat.
+
+\section{Architektura překladače}
+
+\begin{osnova}[Tereza Pavelková, diagram cca 1/2 strany, vektorové PDF z draw.io do \id{obrazky/}]
+  \item bloky = moduly: lexer, LL parser, parser výrazů, sémantická analýza,
+    tabulka symbolů, generátor kódu, řídicí \id{main.c}
+  \item šipky = datové toky, každá popsaná strukturou, která po ní teče
+    (zdrojový text ze stdin $\to$ tokeny $\to$ AST $\to$ AST doplněný o typy
+    $\to$ IFJcode26 na stdout)
+  \item vedlejší toky: tabulka symbolů a zásobník rozsahů, chyby $\to$ stderr
+    a návratový kód
+  \item Zadání: z diagramu a textu musí být jasné vstupy, výstupy, význam
+    komponent a jejich propojení
+\end{osnova}
+% Zdroj obrazky/architektura.tex (TikZ), vkládá se 1:1, aby písmo zůstalo
+% alespoň 8 pt (OSNOVA.md)
+\begin{figure}[ht]
+  \centering
+  \includegraphics{architektura}
+  \caption{Moduly překladače a~datové toky mezi nimi}
+  \label{fig:architektura}
+\end{figure}
+
+Kroky překladu: parser (volá lexer) $\to$ sémantika $\to$ generování kódu.
+K~dalšímu kroku dojde, pokud funkce předchozího kroku vrátí 0. Parser si
+voláním \id{lexer_next_token()} bere tokeny a drží náhled až na 4~tokeny
+dopředu. Pro oba parsery je používán jeden lexer, parser výrazů čte tokeny přes
+stav LL parseru.
+
+Z~tokenů parser sestaví AST tvořený uzly \id{Node} alokovanými v~aréně modulu AST.
+Celou arénu hromadně uvolňuje funkce \id{ast_release_all()} po dokončení překladu v~\id{main.c},
+případně již sám parser při chybě. Sémantická analýza poté v~uzlech nahradí \id{TY_UNKNOWN}
+vyhodnocenými datovými typy \id{Type} a~doplní uzly implicitních konverzí \id{N_CAST}.
+
+Sémantika má na starost veškerou práci s~tabulkou symbolů, kromě vytvoření
+a~zrušení zásobníku rozsahů, které zajišťuje \id{main.c}. Tabulku funkcí si
+vytváří, následně pracuje s~hodnotami.
+
+Všechny chyby jsou vypisovány na \id{stderr}. Lexikální, syntaktické
+a~sémantické chyby uvádějí místo, kde se vyskytly. Příslušný chybový kód je
+návratovou hodnotou překladače. Pokud dojde k~interní chybě, vrátí se
+hodnota 99. Při úspěšném překladu je výsledný kód vypsán na \id{stdout}.

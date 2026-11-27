@@ -447,10 +447,10 @@ Shared parser for 'if <expr> then <branch_body> <else_part>'.
 */
 
 /*
-*   AI refactor:
-*   prompt: "Structure a shared recursive-descent function for both
-*   if-statements and if-expressions, handling mandatory else in
-*   expression context, indentation matching, and else-if chaining."
+ *   AI refactor:
+ *   prompt: "Structure a shared recursive-descent function for both
+ *   if-statements and if-expressions, handling mandatory else in
+ *   expression context, indentation matching, and else-if chaining."
  */
 static Node* parse_if_construct(Parser* p, bool expr_context)
 {
@@ -699,10 +699,10 @@ static Node* parse_while_stmt(Parser* p)
 /* Rules 79-90: <for_stmt> */
 
 /*
-*   AI review:
-*   prompt: "Review parse_for_stmt for inline and multiline headers,
-*   'by' after 'until', variables named 'to' or 'by' in bounds, and
-*   multiple 'if' guards. Does every invalid case trigger error 2?"
+ *   AI review:
+ *   prompt: "Review parse_for_stmt for inline and multiline headers,
+ *   'by' after 'until', variables named 'to' or 'by' in bounds, and
+ *   multiple 'if' guards. Does every invalid case trigger error 2?"
  */
 static Node* parse_for_stmt(Parser* p)
 {
@@ -922,9 +922,9 @@ static Node* parse_inline_stmt(Parser* p)
 /* Rules 37-53: <stmt_list> and <stmt_end> */
 
 /*
-* AI review:
-*   prompt: "Check parse_stmt_list for semicolons before DEDENT and
-*   statements continuing directly after a block DEDENT."
+ * AI review:
+ *   prompt: "Check parse_stmt_list for semicolons before DEDENT and
+ *   statements continuing directly after a block DEDENT."
  */
 static bool parse_stmt_list(Parser* p, List* stmts)
 {
@@ -1021,8 +1021,7 @@ static bool parse_func_signature_and_body(Parser* p, const char** out_name,
             return false;
         /* Rule 34: an expression that ended in a block (an if-expression)
            already consumed its DEDENT, and no NEWLINE comes after a DEDENT */
-        if (!p->last_consumed_dedent &&
-            !parser_expect(p, TOKEN_NEWLINE, NULL))
+        if (!p->last_consumed_dedent && !parser_expect(p, TOKEN_NEWLINE, NULL))
             return false;
     }
 

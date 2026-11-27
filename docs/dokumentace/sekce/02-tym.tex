@@ -1,0 +1,62 @@
+% Rozdělení práce, spolupráce, testování, formátování (Zadání §5, s. 9).
+% Vlastník: Tereza Pavelková, issue #86. Celkem 1/2–3/4 strany.
+% Bloky osnova jsou témata k rozepsání, ne text; po rozepsání blok smazat.
+
+\section{Rozdělení práce a spolupráce v týmu}
+
+\subsection{Rozdělení práce}
+% Podle merged PR, autorů issues a větví na GitHubu k 25. 11. 2026.
+\begin{center}
+  \begin{tabular}{>{\raggedright\arraybackslash}p{0.2\linewidth}
+                  >{\raggedright\arraybackslash}p{0.62\linewidth} r}
+    \toprule
+    Jméno & Podíl na řešení & Body \\
+    \midrule
+    Tereza Pavelková
+      & vedení týmu: plánování a~rozdělování úkolů, koordinace, dohled nad
+        termíny; výčet tokenů jako rozhraní lexeru a~parseru; lexikální
+        analýza: řízení lexeru, komentáře, logické konce řádků, odsazení;
+        kostra dokumentace
+      & 25\,\% \\
+    \addlinespace
+    Vojtěch Tmej
+      & sestavovací systém a~CI; lexikální analýza: identifikátory, klíčová
+        slova, literály, operátory, lexikální chyby; precedenční analýza
+        výrazů; tabulka s~rozptýlenými položkami; sémantická analýza;
+        dokumentace příslušných částí
+      & 25\,\% \\
+    \addlinespace
+    Denis Pyš
+      & generování cílového kódu včetně vestavěných funkcí; tabulka symbolů:
+        zásobník rozsahů, tabulka funkcí; napojení sémantické analýzy mezi
+        parser a~generátor; rozšíření \id{INTERPOLATEDS}, \id{CONTROL},
+        \id{VALMEM} a~\id{EXTKW} v~generátoru; opravy chyb napříč
+        překladačem; dokumentace příslušných částí
+      & 25\,\% \\
+    \addlinespace
+    Adam Pytlík
+      & LL gramatika; syntaktická analýza; uzly AST; diagram konečného
+        automatu; přehled rozšíření; dokumentace příslušných částí
+      & 25\,\% \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\subsection{Spolupráce a code review}
+Na začátku práce na projektu jsme vytvořili GitHub issues, které sloužily jako
+seznam úkolů a~upřesňovaly jejich detaily. Během toho došlo i~k~návrhu, kdo
+jakou část udělá.
+
+Dle issues se následně vytvářely větve, které až po splnění podmínek byly
+sloučeny do větve \id{main}. Podmínkami byly dostatečné pokrytí kódu testy,
+formátování a~code review od jednoho člena týmu.
+
+Komunikace probíhala v~rámci skupiny na platformě Discord a~případně
+v~prezenční podobě.
+
+\subsection{Testování a formátování kódu}
+Pro testování se použil GoogleTest; testy byly generovány pomocí AI, která
+vycházela čistě ze specifikace a~konkrétního GH issue.
+
+Formátování se řídilo definicí v~\id{.clang-format} a~bylo důležité pro
+úspěšné dokončení CI akce v~rámci PR.

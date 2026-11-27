@@ -6,15 +6,18 @@
 
 #include <string>
 
-extern "C" {
+extern "C"
+{
 #include "../src/lexer.h"
 #include "../src/parser_expr.h"
 }
 
-namespace {
+namespace
+{
 
-FILE *StreamOf(const std::string &text) {
-    FILE *stream = tmpfile();
+FILE* StreamOf(const std::string& text)
+{
+    FILE* stream = tmpfile();
     EXPECT_NE(stream, nullptr);
     fwrite(text.data(), 1, text.size(), stream);
     rewind(stream);
@@ -24,35 +27,45 @@ FILE *StreamOf(const std::string &text) {
 // Drzi arenu nazivu, dokud se test kouka na uzly, a uklidi ji za nim.
 // Lexer se zavira uz v konstruktoru, takze cteni retezce z uzlu zaroven
 // dokazuje, ze si ho arena zkopirovala a nedrzi ukazatel do lexeru.
-class ParsedExpr {
-public:
-    explicit ParsedExpr(const std::string &src) : stream_(StreamOf(src)) {
+class ParsedExpr
+{
+  public:
+    explicit ParsedExpr(const std::string& src) : stream_(StreamOf(src))
+    {
         lexer_init(stream_);
         root_ = parse_expr();
         status_ = parse_expr_status();
         lexer_cleanup();
     }
 
-    ~ParsedExpr() {
+    ~ParsedExpr()
+    {
         ast_release_all();
         fclose(stream_);
     }
 
-    ParsedExpr(const ParsedExpr &) = delete;
-    ParsedExpr &operator=(const ParsedExpr &) = delete;
+    ParsedExpr(const ParsedExpr&) = delete;
+    ParsedExpr& operator=(const ParsedExpr&) = delete;
 
-    Node *root() const { return root_; }
-    int status() const { return status_; }
+    Node* root() const
+    {
+        return root_;
+    }
+    int status() const
+    {
+        return status_;
+    }
 
-private:
-    FILE *stream_;
-    Node *root_ = nullptr;
+  private:
+    FILE* stream_;
+    Node* root_ = nullptr;
     int status_ = 0;
 };
 
 // Prozene vyraz analyzou a vrati jeji navratovy kod.
-int StatusOf(const std::string &src) {
-    FILE *stream = StreamOf(src);
+int StatusOf(const std::string& src)
+{
+    FILE* stream = StreamOf(src);
     lexer_init(stream);
     parse_expr();
     const int code = parse_expr_status();
@@ -63,17 +76,20 @@ int StatusOf(const std::string &src) {
 }
 
 // [<, <=] je prazdna: relacni operatory jsou bez asociativity (Spec 3, s. 7)
-TEST(PrecedenceCore, RejectsChainedRelational) {
+TEST(PrecedenceCore, RejectsChainedRelational)
+{
     EXPECT_EQ(StatusOf("a < b <= c\n"), 2);
 }
 
 // [==, !=] je prazdna ze stejneho duvodu, jen o hladinu niz
-TEST(PrecedenceCore, RejectsChainedEquality) {
+TEST(PrecedenceCore, RejectsChainedEquality)
+{
     EXPECT_EQ(StatusOf("a == b != c\n"), 2);
 }
 
 // [(, $] je prazdna: vyraz skoncil uvnitr zavorek
-TEST(PrecedenceCore, RejectsUnclosedParen) {
+TEST(PrecedenceCore, RejectsUnclosedParen)
+{
     EXPECT_EQ(StatusOf("(a + b\n"), 2);
 }
 
@@ -83,49 +99,59 @@ TEST(PrecedenceCore, RejectsUnclosedParen) {
  * AI refactor:
  *   prompt: issue #195, "Report a stray closing parenthesis as a syntax error"
  */
-TEST(PrecedenceCore, RejectsStrayClosingParen) {
+TEST(PrecedenceCore, RejectsStrayClosingParen)
+{
     EXPECT_EQ(StatusOf(")\n"), 2);
 }
 
 // [i, i] je prazdna: dva operandy vedle sebe nejsou vyraz
-TEST(PrecedenceCore, RejectsAdjacentOperands) {
+TEST(PrecedenceCore, RejectsAdjacentOperands)
+{
     EXPECT_EQ(StatusOf("a b\n"), 2);
 }
 
 // [$, $] je prazdna a telo cyklu bezi driv nez test, takze prazdny vstup
 // skonci chybou, ne prijetim (R3 v docs/precedencni_tabulka.md)
-TEST(PrecedenceCore, RejectsEmptyExpression) {
+TEST(PrecedenceCore, RejectsEmptyExpression)
+{
     EXPECT_EQ(StatusOf("\n"), 2);
 }
 
 // --- prijate vyrazy: obe trasovani z docs/pravidla_redukce.md ---
 
-TEST(PrecedenceCore, AcceptsUnaryMinusBeforeDivision) {
+TEST(PrecedenceCore, AcceptsUnaryMinusBeforeDivision)
+{
     EXPECT_EQ(StatusOf("-7 / 2\n"), 0);
 }
 
-TEST(PrecedenceCore, AcceptsBinaryAndUnaryMinusSideBySide) {
+TEST(PrecedenceCore, AcceptsBinaryAndUnaryMinusSideBySide)
+{
     EXPECT_EQ(StatusOf("a - -b\n"), 0);
 }
 
-TEST(PrecedenceCore, AcceptsNestedParens) {
+TEST(PrecedenceCore, AcceptsNestedParens)
+{
     EXPECT_EQ(StatusOf("(a + b) * (c - 1)\n"), 0);
 }
 
-TEST(PrecedenceCore, AcceptsRelationalAcrossPriorityLevels) {
+TEST(PrecedenceCore, AcceptsRelationalAcrossPriorityLevels)
+{
     EXPECT_EQ(StatusOf("a < b == c < d\n"), 0);
 }
 
 // --- odmitnute na chybejicim pravidle, ne na prazdne bunce ---
 
-// Spec 4, pozn. 2 (s. 8): unarni plus neni podporovan, handle '+u E' nema pravidlo
-TEST(PrecedenceCore, RejectsUnaryPlus) {
+// Spec 4, pozn. 2 (s. 8): unarni plus neni podporovan, handle '+u E' nema
+// pravidlo
+TEST(PrecedenceCore, RejectsUnaryPlus)
+{
     EXPECT_EQ(StatusOf("+a\n"), 2);
 }
 
 // '()' je literal hodnoty Unit: bunka [(, )] je '=', handle
 // '( )' ma pravidlo 17 a vznikne uzel N_IDENT se jmenem UNIT_LITERAL_NAME
-TEST(ExprAst, EmptyParensAreTheUnitLiteral) {
+TEST(ExprAst, EmptyParensAreTheUnitLiteral)
+{
     const ParsedExpr parsed("()\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
@@ -134,20 +160,21 @@ TEST(ExprAst, EmptyParensAreTheUnitLiteral) {
 }
 
 // Handle 'E +' nema pravidlo
-TEST(PrecedenceCore, RejectsTrailingOperator) {
+TEST(PrecedenceCore, RejectsTrailingOperator)
+{
     EXPECT_EQ(StatusOf("a +\n"), 2);
 }
-
 
 // --- Tvar AST z redukci (#38) ---------------------------------------------
 
 // Nizsi priorita je vys ve strome, takze nasobeni visi pod scitanim
-TEST(ExprAst, PriorityPutsMulBelowPlus) {
+TEST(ExprAst, PriorityPutsMulBelowPlus)
+{
     const ParsedExpr parsed("a + b * c\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
     EXPECT_EQ(root->bin_op.op, TOKEN_PLUS);
     EXPECT_EQ(root->bin_op.lhs->kind, N_IDENT);
@@ -156,12 +183,13 @@ TEST(ExprAst, PriorityPutsMulBelowPlus) {
 }
 
 // Leva asociativita: 'a - b - c' je '(a - b) - c', ne 'a - (b - c)'
-TEST(ExprAst, MinusAssociatesLeft) {
+TEST(ExprAst, MinusAssociatesLeft)
+{
     const ParsedExpr parsed("a - b - c\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
     EXPECT_EQ(root->bin_op.op, TOKEN_MINUS);
     ASSERT_EQ(root->bin_op.lhs->kind, N_BIN_OP);
@@ -170,12 +198,13 @@ TEST(ExprAst, MinusAssociatesLeft) {
 }
 
 // Pravidlo 2 uzel nestavi, prioritu uz nese tvar stromu
-TEST(ExprAst, ParensLeaveNoNode) {
+TEST(ExprAst, ParensLeaveNoNode)
+{
     const ParsedExpr parsed("(a + b) * c\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
     EXPECT_EQ(root->bin_op.op, TOKEN_MUL);
     ASSERT_EQ(root->bin_op.lhs->kind, N_BIN_OP);
@@ -183,7 +212,8 @@ TEST(ExprAst, ParensLeaveNoNode) {
 }
 
 // Zavorka kolem operandu nesmi pridat obal
-TEST(ExprAst, ParenthesisedOperandStaysALeaf) {
+TEST(ExprAst, ParenthesisedOperandStaysALeaf)
+{
     const ParsedExpr parsed("(a)\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
@@ -199,16 +229,17 @@ TEST(ExprAst, ParenthesisedOperandStaysALeaf) {
  *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
  *   larger expression"
  */
-TEST(ExprAst, MemberAfterParenBindsToTheParenOnly) {
+TEST(ExprAst, MemberAfterParenBindsToTheParenOnly)
+{
     const ParsedExpr parsed("1 + (\"ab\").length\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
     EXPECT_EQ(root->bin_op.op, TOKEN_PLUS);
     EXPECT_EQ(root->bin_op.lhs->kind, N_INT_LIT);
-    const Node *member = root->bin_op.rhs;
+    const Node* member = root->bin_op.rhs;
     ASSERT_EQ(member->kind, N_MEMBER);
     EXPECT_STREQ(member->member.name, "length");
     EXPECT_EQ(member->member.receiver->kind, N_STRING_LIT);
@@ -220,12 +251,13 @@ TEST(ExprAst, MemberAfterParenBindsToTheParenOnly) {
  *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
  *   larger expression"
  */
-TEST(ExprAst, UnaryMinusTakesTheWholeMemberChain) {
+TEST(ExprAst, UnaryMinusTakesTheWholeMemberChain)
+{
     const ParsedExpr parsed("-(\"ab\").length\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_UNARY_OP);
     EXPECT_EQ(root->unary_op.op, TOKEN_MINUS);
     ASSERT_EQ(root->unary_op.operand->kind, N_MEMBER);
@@ -238,12 +270,13 @@ TEST(ExprAst, UnaryMinusTakesTheWholeMemberChain) {
  *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
  *   larger expression"
  */
-TEST(ExprAst, MemberAfterParenInsideParens) {
+TEST(ExprAst, MemberAfterParenInsideParens)
+{
     const ParsedExpr parsed("((s).length) + 1\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
     ASSERT_EQ(root->bin_op.lhs->kind, N_MEMBER);
     EXPECT_EQ(root->bin_op.lhs->member.receiver->kind, N_IDENT);
@@ -257,17 +290,18 @@ TEST(ExprAst, MemberAfterParenInsideParens) {
  *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
  *   larger expression"
  */
-TEST(ExprAst, MemberChainOnAParenthesisedSum) {
+TEST(ExprAst, MemberChainOnAParenthesisedSum)
+{
     const ParsedExpr parsed("\"a\" + (1 + 2).toString.length\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
-    const Node *length = root->bin_op.rhs;
+    const Node* length = root->bin_op.rhs;
     ASSERT_EQ(length->kind, N_MEMBER);
     EXPECT_STREQ(length->member.name, "length");
-    const Node *to_string = length->member.receiver;
+    const Node* to_string = length->member.receiver;
     ASSERT_EQ(to_string->kind, N_MEMBER);
     EXPECT_STREQ(to_string->member.name, "toString");
     ASSERT_EQ(to_string->member.receiver->kind, N_BIN_OP);
@@ -280,15 +314,16 @@ TEST(ExprAst, MemberChainOnAParenthesisedSum) {
  *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
  *   larger expression"
  */
-TEST(ExprAst, MethodCallAfterParenIsAnOperand) {
+TEST(ExprAst, MethodCallAfterParenIsAnOperand)
+{
     const ParsedExpr parsed("(v - 1).f(2) * v\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
     EXPECT_EQ(root->bin_op.op, TOKEN_MUL);
-    const Node *call = root->bin_op.lhs;
+    const Node* call = root->bin_op.lhs;
     ASSERT_EQ(call->kind, N_MEMBER);
     EXPECT_STREQ(call->member.name, "f");
     EXPECT_NE(call->member.arg_lists.head, nullptr);
@@ -301,24 +336,26 @@ TEST(ExprAst, MethodCallAfterParenIsAnOperand) {
  *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
  *   larger expression"
  */
-TEST(ExprAst, MemberOnTheUnitLiteral) {
+TEST(ExprAst, MemberOnTheUnitLiteral)
+{
     const ParsedExpr parsed("\"x\" + ().toString\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *member = parsed.root()->bin_op.rhs;
+    const Node* member = parsed.root()->bin_op.rhs;
     ASSERT_EQ(member->kind, N_MEMBER);
     ASSERT_EQ(member->member.receiver->kind, N_IDENT);
     EXPECT_STREQ(member->member.receiver->ident.name, UNIT_LITERAL_NAME);
 }
 
 // Unarni minus ma prioritu 1, takze vaze driv nez nasobeni
-TEST(ExprAst, UnaryMinusBindsTighterThanMul) {
+TEST(ExprAst, UnaryMinusBindsTighterThanMul)
+{
     const ParsedExpr parsed("-a * b\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
     EXPECT_EQ(root->bin_op.op, TOKEN_MUL);
     ASSERT_EQ(root->bin_op.lhs->kind, N_UNARY_OP);
@@ -327,12 +364,13 @@ TEST(ExprAst, UnaryMinusBindsTighterThanMul) {
 }
 
 // Binarni a unarni minus vedle sebe: 'a - -b'
-TEST(ExprAst, TellsBinaryAndUnaryMinusApart) {
+TEST(ExprAst, TellsBinaryAndUnaryMinusApart)
+{
     const ParsedExpr parsed("a - -b\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
     EXPECT_EQ(root->bin_op.op, TOKEN_MINUS);
     EXPECT_EQ(root->bin_op.lhs->kind, N_IDENT);
@@ -341,7 +379,8 @@ TEST(ExprAst, TellsBinaryAndUnaryMinusApart) {
 }
 
 // Pravidlo 1 vybira uzel podle typu tokenu, ne podle symbolu tabulky
-TEST(ExprAst, IntLiteralKeepsItsValue) {
+TEST(ExprAst, IntLiteralKeepsItsValue)
+{
     const ParsedExpr parsed("42\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
@@ -349,7 +388,8 @@ TEST(ExprAst, IntLiteralKeepsItsValue) {
     EXPECT_EQ(parsed.root()->int_lit.value, 42);
 }
 
-TEST(ExprAst, DoubleLiteralKeepsItsValue) {
+TEST(ExprAst, DoubleLiteralKeepsItsValue)
+{
     const ParsedExpr parsed("1.5\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
@@ -358,7 +398,8 @@ TEST(ExprAst, DoubleLiteralKeepsItsValue) {
 }
 
 // Retezec se cte az po lexer_cleanup, takze projde jen vlastni kopie v arene
-TEST(ExprAst, StringLiteralIsCopiedIntoTheArena) {
+TEST(ExprAst, StringLiteralIsCopiedIntoTheArena)
+{
     const ParsedExpr parsed("\"ahoj\"\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
@@ -367,7 +408,8 @@ TEST(ExprAst, StringLiteralIsCopiedIntoTheArena) {
     EXPECT_STREQ(parsed.root()->string_lit.value, "ahoj");
 }
 
-TEST(ExprAst, IdentifierNameIsCopiedIntoTheArena) {
+TEST(ExprAst, IdentifierNameIsCopiedIntoTheArena)
+{
     const ParsedExpr parsed("promenna\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
@@ -377,7 +419,8 @@ TEST(ExprAst, IdentifierNameIsCopiedIntoTheArena) {
 }
 
 // Pozici binarniho uzlu dava operator, aby chyba ukazala na nej
-TEST(ExprAst, BinaryNodeTakesThePositionOfItsOperator) {
+TEST(ExprAst, BinaryNodeTakesThePositionOfItsOperator)
+{
     const ParsedExpr parsed("a + b\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
@@ -386,32 +429,32 @@ TEST(ExprAst, BinaryNodeTakesThePositionOfItsOperator) {
 }
 
 // Kontrakt z parser_expr.h: pri chybe se vraci NULL, ne rozdelany podstrom
-TEST(ExprAst, ReturnsNullOnError) {
+TEST(ExprAst, ReturnsNullOnError)
+{
     const ParsedExpr parsed("a b\n");
     EXPECT_EQ(parsed.status(), 2);
     EXPECT_EQ(parsed.root(), nullptr);
 }
-
 
 // --- Relacni operatory a zavorky (#39) ------------------------------------
 
 // Kazdy operator hladin 4 a 5 musi postavit vlastni uzel. Radky tabulky,
 // na ktere se zadny test nepodiva, jsou presne ty, kde se schova posunuta
 // bunka, takze tady jde o pokryti, ne o chytrost.
-TEST(ExprRelational, EveryOperatorBuildsItsOwnNode) {
-    const struct {
-        const char *src;
+TEST(ExprRelational, EveryOperatorBuildsItsOwnNode)
+{
+    const struct
+    {
+        const char* src;
         token_type_t op;
     } cases[] = {
-        {"a < b\n", TOKEN_LT},
-        {"a <= b\n", TOKEN_LEQ},
-        {"a > b\n", TOKEN_GT},
-        {"a >= b\n", TOKEN_GEQ},
-        {"a == b\n", TOKEN_EQ},
-        {"a != b\n", TOKEN_NEQ},
+        {"a < b\n", TOKEN_LT},  {"a <= b\n", TOKEN_LEQ},
+        {"a > b\n", TOKEN_GT},  {"a >= b\n", TOKEN_GEQ},
+        {"a == b\n", TOKEN_EQ}, {"a != b\n", TOKEN_NEQ},
     };
 
-    for (const auto &c : cases) {
+    for (const auto& c : cases)
+    {
         SCOPED_TRACE(c.src);
         const ParsedExpr parsed(c.src);
 
@@ -426,12 +469,13 @@ TEST(ExprRelational, EveryOperatorBuildsItsOwnNode) {
 
 // Hladina 4 je nad hladinami 2 a 3, takze relace je korenem a aritmetika
 // visi pod ni z obou stran
-TEST(ExprRelational, RelationSitsAboveArithmetic) {
+TEST(ExprRelational, RelationSitsAboveArithmetic)
+{
     const ParsedExpr parsed("a + b < c * d\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
     EXPECT_EQ(root->bin_op.op, TOKEN_LT);
     ASSERT_EQ(root->bin_op.lhs->kind, N_BIN_OP);
@@ -441,17 +485,18 @@ TEST(ExprRelational, RelationSitsAboveArithmetic) {
 }
 
 // Skutecne vnorene zavorky, ne dvoje vedle sebe: ((a + b) * c) - d
-TEST(ExprRelational, NestedParensNestTheTree) {
+TEST(ExprRelational, NestedParensNestTheTree)
+{
     const ParsedExpr parsed("((a + b) * c) - d\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
     EXPECT_EQ(root->bin_op.op, TOKEN_MINUS);
     EXPECT_EQ(root->bin_op.rhs->kind, N_IDENT);
 
-    const Node *mul = root->bin_op.lhs;
+    const Node* mul = root->bin_op.lhs;
     ASSERT_EQ(mul->kind, N_BIN_OP);
     EXPECT_EQ(mul->bin_op.op, TOKEN_MUL);
     ASSERT_EQ(mul->bin_op.lhs->kind, N_BIN_OP);
@@ -460,7 +505,8 @@ TEST(ExprRelational, NestedParensNestTheTree) {
 }
 
 // Kolikrat zavorku obalis, tolikrat ji pravidlo 2 zahodi
-TEST(ExprRelational, RepeatedParensCollapse) {
+TEST(ExprRelational, RepeatedParensCollapse)
+{
     const ParsedExpr parsed("((a))\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
@@ -469,12 +515,13 @@ TEST(ExprRelational, RepeatedParensCollapse) {
 
 // Bunka [-u, -u] je '<', tedy pravoasociativni: '- -a' je '-(-a)'.
 // Je to jedina pravoasociativni hladina v cele tabulce.
-TEST(ExprRelational, DoubleUnaryMinusNests) {
+TEST(ExprRelational, DoubleUnaryMinusNests)
+{
     const ParsedExpr parsed("- -a\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_UNARY_OP);
     EXPECT_EQ(root->unary_op.op, TOKEN_MINUS);
     ASSERT_EQ(root->unary_op.operand->kind, N_UNARY_OP);
@@ -483,16 +530,17 @@ TEST(ExprRelational, DoubleUnaryMinusNests) {
 
 // '+' na String je pro parser obycejne scitani; ze String + String neni
 // Int resi az semanticka analyza, ne precedencni tabulka
-TEST(ExprRelational, StringConcatPassesTheParser) {
+TEST(ExprRelational, StringConcatPassesTheParser)
+{
     const ParsedExpr parsed("\"a\" + \"b\"\n");
     ASSERT_EQ(parsed.status(), 0);
     ASSERT_NE(parsed.root(), nullptr);
 
-    const Node *root = parsed.root();
+    const Node* root = parsed.root();
     ASSERT_EQ(root->kind, N_BIN_OP);
     EXPECT_EQ(root->bin_op.op, TOKEN_PLUS);
     EXPECT_EQ(root->bin_op.lhs->kind, N_STRING_LIT);
     EXPECT_EQ(root->bin_op.rhs->kind, N_STRING_LIT);
 }
 
-}  // namespace
+} // namespace

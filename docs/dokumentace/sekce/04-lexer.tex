@@ -1,0 +1,79 @@
+% Lexikální analýza + diagram KA (Zadání §2.2 s. 4, §5 s. 9).
+% Vlastníci: Tereza Pavelková + Vojtěch Tmej (text), Adam Pytlík (diagram #5, odchylky #6).
+% Celkem: text 1/2 + diagram 1 strana na šířku + odchylky 1/3 strany.
+% Bloky osnova jsou témata k rozepsání, ne text; po rozepsání blok smazat.
+
+\section{Lexikální analýza}
+
+Parser získává tokeny voláním \id{lexer_next_token()}. Každý token nese typ,
+atribut, řádek a~sloupec. Vstup se čte po znacích funkcí \id{getc()} do
+bufferu, ve kterém lze nahlížet dopředu i~vracet znaky zpět. Lexer načte celé
+slovo a~vyhledá ho v~tabulce \id{keywords[]}. Přes ni rozpozná i~\id{true}
+a~\id{false}. Samotné \id{_} je token \id{TOKEN_UNDERSCORE}.
+
+V~celých číslech smí být \id{_} jen mezi číslicemi a~úvodní nula jen
+v~čísle \id{0}. Číslo s~tečkou nebo exponentem je desetinné a~smí mít příponu
+\id{d}, u~celého čísla je přípona chybou. Před převodem funkcí \id{strtoll()},
+resp.~\id{strtod()} lexer odstraní podtržítka i~příponu. Přetečení je chyba,
+u~desetinného čísla jen přetečení do nekonečna. Zápis \id{3.toString} se
+rozloží na \id{TOKEN_INT_LIT}, \id{TOKEN_DOT} a~\id{TOKEN_ID}. Chybou je jen
+tečka, za kterou nenásleduje číslice ani písmeno, např.~\id{3.)}.
+
+Řetězec \id{\textquotedbl\dots\textquotedbl} musí být na jednom řádku.
+Řetězec \id{\textquotedbl\textquotedbl\textquotedbl\dots\textquotedbl\textquotedbl\textquotedbl}
+smí mít více řádků a~bere se doslova. V~\id{\textquotedbl\dots\textquotedbl}
+i~\id{s\textquotedbl\dots\textquotedbl} se převádějí escape sekvence
+\id{\textbackslash\textbackslash}, \id{\textbackslash\textquotedbl},
+\id{\textbackslash n}, \id{\textbackslash r} a~\id{\textbackslash t}, jiné
+jsou chybou. Interpolovaný řetězec ohraničují tokeny \id{TOKEN_INTERP_BEGIN}
+a~\id{TOKEN_INTERP_END}. Text uvnitř přichází jako \id{TOKEN_STRING_LIT},
+\id{\$id} jako \id{TOKEN_ID} a~\id{\$\{\dots\}} jako tokeny výrazu mezi
+\id{TOKEN_INTERP_EXPR_BEGIN} a~\id{TOKEN_INTERP_EXPR_END}.
+
+Token \id{TOKEN_NEWLINE} se vydá jen za řádkem s~aspoň jedním tokenem.
+Otevřené závorky počítá \id{paren_depth}. Uvnitř nich je konec řádku bílým
+znakem a~každý další fyzický řádek musí být odsazený hlouběji než začátek
+logického řádku. Na začátku logického řádku mimo závorky se počet mezer
+porovná s~vrcholem \id{indent_stack}. Hlubší odsazení vydá \id{TOKEN_INDENT},
+mělčí jeden \id{TOKEN_DEDENT} za každou uzavřenou úroveň. Chybou je mělčí
+odsazení, které neodpovídá žádné dřívější úrovni, a~tabulátor v~odsazení. Na
+konci vstupu lexer vydá \id{TOKEN_NEWLINE}, pokud měl poslední řádek aspoň
+jeden token, pak zbývající \id{TOKEN_DEDENT} a~nakonec \id{TOKEN_EOF}.
+
+Po chybě lexer vrací už jen \id{TOKEN_EOF} a~\id{lexer_status()} vrátí kód~1.
+Při chybě čtení nebo nedostatku paměti vrátí kód~99.
+
+\subsection{Konečný automat}\label{sec:fsm}
+
+Diagram pokrývá rozpoznávání tokenů včetně číselných literálů, řetězců
+a~dílčích tokenů interpolovaných řetězců. Zásobník odsazení, počítadlo zanoření
+blokových komentářů a~rozhodnutí o~konci řádku uvnitř závorek se řeší mimo diagram.
+(viz~podkapitola~\ref{sec:odchylky})
+
+\begin{landscape}
+  \begin{figure}[p]
+    \centering
+    \includegraphics[width=\linewidth,height=0.9\textheight,keepaspectratio]{fsm}
+    \caption{Konečný automat lexikálního analyzátoru}
+    \label{fig:fsm}
+  \end{figure}
+\end{landscape}
+
+\subsection{Odchylky od standardního modelu konečného automatu}\label{sec:odchylky}
+
+KA nemá paměť a~vydá jen jeden token na běh, což nestačí pro
+\texttt{INDENT} a~vícečetné \texttt{DEDENT}. Řeší to zásobník
+\texttt{indent\_stack}, čítač \texttt{pending\_dedent} a~hloubka závorek \texttt{paren\_depth}.
+
+Vnořené komentáře nejsou regulární jazyk, lexer proto sleduje hloubku v~čítači \texttt{depth}
+a~komentář uzavře až při nule.
+
+Dvouznakové operátory (\texttt{<=}, \texttt{==}, \texttt{>=}) řeší dvouznakový náhled nad tabulkou
+operátorů, zatímco ukončení čísla před tečkou v~zápisu \texttt{3.toString} zajišťuje
+\texttt{lexer\_peek\_char} a~\texttt{lexer\_rewind}.
+
+Odlišení \texttt{""} od \texttt{"""} i~doslovné čtení bez escape sekvencí řeší tříznakový lookahead
+(\texttt{lexer\_peek\_char}), který přepne do \texttt{scan\_triple\_quoted}.
+
+Zanořené interpolace přesahují regulární jazyky, lexer je proto dělí na dílčí tokeny
+(\texttt{TOKEN\_INTERP\_*}) a~zásobníkem \texttt{interp} přepíná startovací stav.

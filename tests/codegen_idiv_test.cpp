@@ -64,9 +64,9 @@ class MiniInterpreter
                 int64_t lhs = Symb(b).num;
                 int64_t rhs = Symb(c).num;
                 // C++ division itself truncates toward zero
-                gf_[a] = Int(rounding_ == IdivRounding::Floor
-                                 ? FloorDiv(lhs, rhs)
-                                 : lhs / rhs);
+                gf_[a] =
+                    Int(rounding_ == IdivRounding::Floor ? FloorDiv(lhs, rhs)
+                                                         : lhs / rhs);
             }
             else if (op == "ADD")
             {
