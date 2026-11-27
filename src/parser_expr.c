@@ -12,7 +12,6 @@ Autori: Vojtech Tmej xtmejvo00, xpytlia00 - Adam Pytlik
 #include <stdlib.h>
 #include <string.h>
 
-
 /* clang-format off */
 /*                    +u  -u  !   *   /   +   -   <   <=  >   >=  ==  !=  &&  ||  (   )   i   $  */
 static const char prec_table[SYM_COUNT][SYM_COUNT + 1] = {

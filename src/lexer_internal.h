@@ -1,7 +1,7 @@
 #ifndef IFJ_LEXER_INTERNAL_H
 #define IFJ_LEXER_INTERNAL_H
-#include <stdio.h>
 #include <stdbool.h>
+#include <stdio.h>
 
 #include "lexer.h"
 
@@ -144,4 +144,4 @@ lexer_skip_t lexer_skip_comment(lexer_t* lexer);
 void lexer_note_token(lexer_t* lexer, const token_t* token);
 
 lexer_skip_t lexer_skip_line_end(lexer_t* lexer);
-#endif //IFJ_LEXER_INTERNAL_H
+#endif // IFJ_LEXER_INTERNAL_H

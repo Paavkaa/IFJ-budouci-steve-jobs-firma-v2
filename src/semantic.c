@@ -201,8 +201,7 @@ static bool check_var_def(Sem* s, Node* st)
     st->type = type;
 
     SymVar var = {
-        .name = st->var_def.name, .type = type, .is_var = st->var_def.is_var
-    };
+        .name = st->var_def.name, .type = type, .is_var = st->var_def.is_var};
     return define_var(s, var, st->pos);
 }
 
@@ -421,14 +420,14 @@ static Type check_stmt(Sem* s, Node* st, bool* returns)
     case N_ASSIGN:
         return check_assign(s, st) ? TY_UNIT : TY_UNKNOWN;
     case N_EXPR_STMT:
-        {
-            Node* value = sem_check_expr(s, st->expr_stmt.expr);
-            if (value == NULL)
-                return TY_UNKNOWN;
-            st->expr_stmt.expr = value;
-            st->type = value->type;
-            return value->type;
-        }
+    {
+        Node* value = sem_check_expr(s, st->expr_stmt.expr);
+        if (value == NULL)
+            return TY_UNKNOWN;
+        st->expr_stmt.expr = value;
+        st->type = value->type;
+        return value->type;
+    }
     case N_CALL_STMT:
         if (sem_check_call(s, st) == NULL)
             return TY_UNKNOWN;
@@ -832,8 +831,7 @@ static bool visit_name(Sem* s, const char* name, CalleeVisit visit, void* ctx)
  * @param ctx   passed to visit
  * @return false as soon as visit returns false
  */
-static bool visit_member(Sem* s, const char* name, CalleeVisit visit,
-                         void* ctx)
+static bool visit_member(Sem* s, const char* name, CalleeVisit visit, void* ctx)
 {
     for (int i = 0; i < TY_UNKNOWN; i++)
     {
@@ -1197,11 +1195,9 @@ static bool bind_params(Sem* s, SymFunc* fn)
 {
     if (fn->recv != NULL)
     {
-        SymVar recv = {
-            .name = fn->recv->param.name,
-            .type = fn->recv->param.type,
-            .is_var = false
-        };
+        SymVar recv = {.name = fn->recv->param.name,
+                       .type = fn->recv->param.type,
+                       .is_var = false};
         if (!define_var(s, recv, fn->recv->pos))
             return false;
     }
@@ -1213,11 +1209,9 @@ static bool bind_params(Sem* s, SymFunc* fn)
         for (const Node* param = list->param_list.params.head; param != NULL;
              param = param->next)
         {
-            SymVar var = {
-                .name = param->param.name,
-                .type = param->param.type,
-                .is_var = false
-            };
+            SymVar var = {.name = param->param.name,
+                          .type = param->param.type,
+                          .is_var = false};
             if (!define_var(s, var, param->pos))
                 return false;
         }

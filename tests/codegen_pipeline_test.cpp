@@ -3,7 +3,8 @@
 // the parser builds.
 #include "codegen_test_util.h"
 
-extern "C" {
+extern "C"
+{
 #include "../src/lexer.h"
 #include "../src/parser.h"
 #include "../src/semantic.h"
@@ -12,16 +13,19 @@ extern "C" {
 
 using namespace cg;
 
-namespace {
+namespace
+{
 
 using Lines = std::vector<std::string>;
 
-class PipelineTest : public CodegenTest {
+class PipelineTest : public CodegenTest
+{
   protected:
     // Runs src through the phases before codegen and returns the exit code
     // of the first one that fails, 0 if all pass and *program is set.
-    static int Analyze(const std::string &src, Node **program) {
-        FILE *stream = tmpfile();
+    static int Analyze(const std::string& src, Node** program)
+    {
+        FILE* stream = tmpfile();
         EXPECT_NE(stream, nullptr);
         fwrite(src.data(), 1, src.size(), stream);
         rewind(stream);
@@ -30,11 +34,12 @@ class PipelineTest : public CodegenTest {
         int code = parser_parse(program);
         lexer_cleanup();
         fclose(stream);
-        if (code != 0) {
+        if (code != 0)
+        {
             return code;
         }
 
-        ScopeStack *scopes = scope_stack_new();
+        ScopeStack* scopes = scope_stack_new();
         EXPECT_NE(scopes, nullptr);
         code = semantic_analyze(*program, scopes);
         scope_stack_free(scopes);
@@ -43,20 +48,24 @@ class PipelineTest : public CodegenTest {
 
     // Translates src like main.c; a failing phase fails the test and returns
     // an empty output.
-    static Output Translate(const std::string &src) {
-        Node *program = nullptr;
+    static Output Translate(const std::string& src)
+    {
+        Node* program = nullptr;
         int code = Analyze(src, &program);
         EXPECT_EQ(code, 0) << src;
-        if (code != 0) {
+        if (code != 0)
+        {
             return Output{};
         }
         return Generate(program);
     }
 
-    static Lines Body(const Output &out, const std::string &label) {
+    static Lines Body(const Output& out, const std::string& label)
+    {
         long at = out.Find("LABEL $" + label);
         EXPECT_GE(at, 0);
-        if (at < 0) {
+        if (at < 0)
+        {
             return {};
         }
         long end = out.Find("RETURN", static_cast<size_t>(at));
@@ -64,7 +73,8 @@ class PipelineTest : public CodegenTest {
     }
 };
 
-TEST_F(PipelineTest, MainWithUnitBodyIsAnEmptyFunction) {
+TEST_F(PipelineTest, MainWithUnitBodyIsAnEmptyFunction)
+{
     Output out = Translate("import ifj26.*\n"
                            "@main def main(): Unit =\n"
                            "  ()\n");
@@ -74,7 +84,8 @@ TEST_F(PipelineTest, MainWithUnitBodyIsAnEmptyFunction) {
     EXPECT_EQ(Body(out, "main"), (Lines{"PUSHFRAME", "POPFRAME", "RETURN"}));
 }
 
-TEST_F(PipelineTest, UnitLiteralInitializerIsNil) {
+TEST_F(PipelineTest, UnitLiteralInitializerIsNil)
+{
     Output out = Translate("import ifj26.*\n"
                            "@main def main(): Unit =\n"
                            "  val u = ()\n");
@@ -84,7 +95,8 @@ TEST_F(PipelineTest, UnitLiteralInitializerIsNil) {
                      "POPFRAME", "RETURN"}));
 }
 
-TEST_F(PipelineTest, UnitLiteralArgumentIsNil) {
+TEST_F(PipelineTest, UnitLiteralArgumentIsNil)
+{
     Output out = Translate("import ifj26.*\n"
                            "def id(u: Unit): Unit =\n"
                            "  return ()\n"
@@ -96,7 +108,8 @@ TEST_F(PipelineTest, UnitLiteralArgumentIsNil) {
                      "MOVE TF@%p1 nil@nil", "CALL $id", "POPFRAME", "RETURN"}));
 }
 
-TEST_F(PipelineTest, ParsedLoopAndBranchCallAFunction) {
+TEST_F(PipelineTest, ParsedLoopAndBranchCallAFunction)
+{
     Output out = Translate("import ifj26.*\n"
                            "def greet(name: String): Unit =\n"
                            "  val n = name\n"
@@ -113,20 +126,40 @@ TEST_F(PipelineTest, ParsedLoopAndBranchCallAFunction) {
     EXPECT_EQ(Body(out, "greet"),
               (Lines{"PUSHFRAME", "DEFVAR LF@n$1", "MOVE LF@n$1 LF@%p1",
                      "POPFRAME", "RETURN"}));
-    EXPECT_EQ(
-        Body(out, "main"),
-        (Lines{"PUSHFRAME", "DEFVAR LF@i$1", "MOVE LF@i$1 int@0",
-               "LABEL %while1_cond", "PUSHS LF@i$1", "PUSHS int@3", "LTS",
-               "PUSHS bool@false", "JUMPIFEQS %while1_end", "CREATEFRAME",
-               "DEFVAR TF@%p1", "MOVE TF@%p1 string@world", "CALL $greet",
-               "MOVE LF@i$1 int@3", "JUMP %while1_cond", "LABEL %while1_end",
-               "PUSHS LF@i$1", "PUSHS int@3", "EQS", "PUSHS bool@false",
-               "JUMPIFEQS %if2_else", "CREATEFRAME", "DEFVAR TF@%p1",
-               "MOVE TF@%p1 string@x", "CALL $greet", "JUMP %if2_end",
-               "LABEL %if2_else", "LABEL %if2_end", "POPFRAME", "RETURN"}));
+    EXPECT_EQ(Body(out, "main"), (Lines{"PUSHFRAME",
+                                        "DEFVAR LF@i$1",
+                                        "MOVE LF@i$1 int@0",
+                                        "LABEL %while1_cond",
+                                        "PUSHS LF@i$1",
+                                        "PUSHS int@3",
+                                        "LTS",
+                                        "PUSHS bool@false",
+                                        "JUMPIFEQS %while1_end",
+                                        "CREATEFRAME",
+                                        "DEFVAR TF@%p1",
+                                        "MOVE TF@%p1 string@world",
+                                        "CALL $greet",
+                                        "MOVE LF@i$1 int@3",
+                                        "JUMP %while1_cond",
+                                        "LABEL %while1_end",
+                                        "PUSHS LF@i$1",
+                                        "PUSHS int@3",
+                                        "EQS",
+                                        "PUSHS bool@false",
+                                        "JUMPIFEQS %if2_else",
+                                        "CREATEFRAME",
+                                        "DEFVAR TF@%p1",
+                                        "MOVE TF@%p1 string@x",
+                                        "CALL $greet",
+                                        "JUMP %if2_end",
+                                        "LABEL %if2_else",
+                                        "LABEL %if2_end",
+                                        "POPFRAME",
+                                        "RETURN"}));
 }
 
-TEST_F(PipelineTest, ArithmeticUsesTheTypesOfSemanticAnalysis) {
+TEST_F(PipelineTest, ArithmeticUsesTheTypesOfSemanticAnalysis)
+{
     Output out = Translate("import ifj26.*\n"
                            "@main def main(): Unit =\n"
                            "  val x = 1 + 2\n"
@@ -139,7 +172,8 @@ TEST_F(PipelineTest, ArithmeticUsesTheTypesOfSemanticAnalysis) {
                      "ADDS", "POPS LF@d$2", "POPFRAME", "RETURN"}));
 }
 
-TEST_F(PipelineTest, PrintWritesItsArgument) {
+TEST_F(PipelineTest, PrintWritesItsArgument)
+{
     Output out = Translate("import ifj26.*\n"
                            "@main def main(): Unit =\n"
                            "  print(\"hi\")\n");
@@ -150,8 +184,9 @@ TEST_F(PipelineTest, PrintWritesItsArgument) {
                      "MOVE TF@%r nil@nil", "POPFRAME", "RETURN"}));
 }
 
-TEST_F(PipelineTest, SemanticErrorStopsTheTranslation) {
-    Node *program = nullptr;
+TEST_F(PipelineTest, SemanticErrorStopsTheTranslation)
+{
+    Node* program = nullptr;
     EXPECT_EQ(Analyze("import ifj26.*\n"
                       "@main def main(): Unit =\n"
                       "  print(y)\n",

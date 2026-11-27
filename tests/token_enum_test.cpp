@@ -14,20 +14,24 @@ static constexpr int kExpectedTokenCount = 59;
 // Number of operators between TOKEN_NOT and TOKEN_OR inclusive.
 static constexpr int kOperatorRunLength = 13;
 
-TEST(TokenEnum, CountMatchesTheAgreedInventory) {
+TEST(TokenEnum, CountMatchesTheAgreedInventory)
+{
     EXPECT_EQ(static_cast<int>(TOKEN_COUNT), kExpectedTokenCount);
 }
 
-TEST(TokenEnum, ValuesStartAtZeroSoTheSentinelIsUsableAsASize) {
+TEST(TokenEnum, ValuesStartAtZeroSoTheSentinelIsUsableAsASize)
+{
     EXPECT_EQ(static_cast<int>(TOKEN_ID), 0);
 }
 
-TEST(TokenEnum, OperatorsStayContiguous) {
+TEST(TokenEnum, OperatorsStayContiguous)
+{
     EXPECT_EQ(static_cast<int>(TOKEN_OR) - static_cast<int>(TOKEN_NOT) + 1,
               kOperatorRunLength);
 }
 
-TEST(TokenStruct, CarriesTagAttributeAndPosition) {
+TEST(TokenStruct, CarriesTagAttributeAndPosition)
+{
     token_t token{};
     token.type = TOKEN_INT_LIT;
     token.attr.int_val = 1000;
