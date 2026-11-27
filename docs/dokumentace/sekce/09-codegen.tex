@@ -6,9 +6,9 @@
 
 % vstup a výstup
 Na vstupu jde AST po sémantické analýze, která doplnila návratové typy funkcí
-a~typy výrazů \id{Node.type}. Výstup jde průběžně na \id{stdout}. \id{main} ho
-volá jen, když parser i~sémantika vrátily~0, takže chybný program nic
-nevypíše.
+a~typy výrazů \id{Node.type}. Výstup jde průběžně na \id{stdout}. \id{main}
+volá generátor jen, když parser i~sémantika vrátily~0, takže chybný program
+nic nevypíše.
 
 % rozvržení programu
 Program je rozvržen tak, že na začátku má \id{.IFJcode26} a~tři pomocné
@@ -19,17 +19,19 @@ proměnné (\id{GF@\%tmp}, \id{\%lhs}, \id{\%rhs}), pak \id{CREATEFRAME},
 % rámce a volání
 Volající: \id{CREATEFRAME}, argumenty do \id{TF@\%p1}\dots\id{\%pn},
 \id{CALL}. Volaný: \id{PUSHFRAME} udělá z~\id{TF} jeho \id{LF}, takže funguje
-rekurze a~má vlastní rámec. Argumenty jdou nejdříve na datový zásobník, když
-argument není jednoduchá hodnota, a~pak až do \id{TF}, jinak by ho vnořené
-volání přepsalo. Návratová hodnota je jedna na datovém zásobníku. Funkce typu
-\id{Unit} nevrací nic, nepoužitý výsledek skončí v~\id{GF@\%tmp}.
+rekurze a~má vlastní rámec. Všechny argumenty jdou nejdříve na datový
+zásobník, když aspoň jeden není jednoduchá hodnota, a~pak až do \id{TF}, jinak
+by ho vnořené volání přepsalo. Návratová hodnota je jedna na datovém
+zásobníku. Funkce typu \id{Unit} nevrací nic, nepoužitý výsledek skončí
+v~\id{GF@\%tmp}.
 
 % řídicí struktury
 Čítač návěští na celý program je jen jeden. Podmínky se testují přes
 \id{PUSHS bool@false} a~\id{JUMPIFEQS}. \id{if} jako výraz má stejné
 rozvržení, jen každá větev nechá hodnotu na zásobníku. \id{for}: mez a~krok
 se vyhodnotí jednou. Krok, který není literál, se za běhu testuje na nulu
-a~směr se hodnotí podle znaménka kroku.
+a~směr se vybírá podle znaménka kroku. U~kroku rovného nule program končí
+kódem~40.
 
 % DEFVAR v cyklech
 Druhý \id{DEFVAR} stejné proměnné je v~interpretu chyba~52, takže nesmí být
@@ -41,10 +43,10 @@ vnořeném bloku má vlastní.
 Vestavěné funkce se vkládají přímo do místa volání, bez \id{CALL}. Argumenty
 jdou do nového \id{TF}, výsledek je v~\id{TF@\%r}, pomocné \id{DEFVAR} jsou
 v~tom \id{TF}, proto jsou bezpečné v~cyklu. \id{\&\&} a~\id{||} se vyhodnocují
-zkráceně: když levý operand rozhodne, skočí se na \id{\%and<n>_short} a~pravý
-se nevyhodnotí.
+zkráceně: když levý operand rozhodne, skočí se na \id{\%and<n>_short} nebo
+\id{\%or<n>_short} a~pravý se nevyhodnotí.
 
 % co neumí
-Neumí rozšíření ALGEBDT, LAMBDAS a~LISTS (nemá celý překladač)
-a~optimalizace. Typy sám neodvozuje a~uzel bez známého typu nebo konstrukce
-skončí na \id{stderr} na kód~99.
+Neumí rozšíření ALGEBDT, LAMBDAS a~LISTS (nejsou mezi vybranými rozšířeními)
+a~optimalizace. Typy sám neodvozuje a~uzel bez známého typu nebo nepodporovaná
+konstrukce skončí hláškou na \id{stderr} a~kódem~99.
