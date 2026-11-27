@@ -1,4 +1,8 @@
 // Tests for if used as an expression and as the result of a body (#174).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #174, "Emit code for if expressions"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

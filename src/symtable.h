@@ -36,6 +36,9 @@ typedef enum
 } SymtableResult;
 
 /* A variable or a formal parameter */
+/*
+ * AI refactored and tested
+ */
 typedef struct
 {
     const char* name;
@@ -82,6 +85,9 @@ SymVar* scope_stack_lookup(const ScopeStack* stack, const char* name);
 A user function or an extension method (EXTKW). Kept apart from the scope
 stack: a function can be called before its definition (Spec 2.3).
 */
+/*
+ * AI refactored and tested
+ */
 typedef struct
 {
     const char* name;
@@ -127,6 +133,9 @@ cannot be overloaded, the same name twice is SYMTABLE_ERR_REDEFINED (Spec
 2.3); for methods only within one receiver type (Spec 5.9). The record is
 copied.
 */
+/*
+ * AI refactored and tested
+ */
 SymtableResult func_table_insert(FuncTable* table, SymFunc func);
 
 /* Finds the function name, NULL if there is none (error 3). The record may be

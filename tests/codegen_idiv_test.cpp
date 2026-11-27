@@ -198,6 +198,10 @@ class IntDivTest : public CodegenTest
 const IdivRounding kRoundings[] = {IdivRounding::Floor,
                                    IdivRounding::TowardZero};
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #58, "Emit integer division rounding toward zero"
+ */
 TEST_F(IntDivTest, RoundsTowardZeroForEverySignCombination)
 {
     for (IdivRounding rounding : kRoundings)
@@ -225,6 +229,10 @@ TEST_F(IntDivTest, QuotientTruncatedToZeroStaysZero)
     }
 }
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #58, "Emit integer division rounding toward zero"
+ */
 TEST_F(IntDivTest, ExactDivisionIsLeftAlone)
 {
     for (IdivRounding rounding : kRoundings)
@@ -237,6 +245,10 @@ TEST_F(IntDivTest, ExactDivisionIsLeftAlone)
     }
 }
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #58, "Emit integer division rounding toward zero"
+ */
 TEST_F(IntDivTest, ResultIsTheOnlyValueLeftOnTheStack)
 {
     Lines code = Divide(-7, 2);
@@ -244,6 +256,10 @@ TEST_F(IntDivTest, ResultIsTheOnlyValueLeftOnTheStack)
     EXPECT_EQ(code.back(), "PUSHS GF@%tmp");
 }
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #58, "Emit integer division rounding toward zero"
+ */
 TEST_F(IntDivTest, EveryDivisionHasLabelsOfItsOwn)
 {
     Node* first = Bin(TOKEN_DIV, Int(7), Int(2));

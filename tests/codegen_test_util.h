@@ -1,6 +1,10 @@
 // Shared helpers for the code generator tests: build a small AST by hand
 // (no parser or semantic analysis needed) and capture what codegen_generate
 // writes.
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issues #52, #53, #59 and #66
+ */
 #ifndef CODEGEN_TEST_UTIL_H
 #define CODEGEN_TEST_UTIL_H
 

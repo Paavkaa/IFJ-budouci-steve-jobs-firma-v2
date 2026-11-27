@@ -140,6 +140,11 @@ TEST_F(NextTokenTest, Declaration)
 }
 
 // A lone '_' is a token of its own, '_x' and '__' are identifiers (#187)
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #187, "Lex a lone underscore as a token so its use is a
+ *   syntax error"
+ */
 TEST_F(NextTokenTest, LoneUnderscoreIsNotAnIdentifier)
 {
     EXPECT_EQ(Lex("val _ = _x + __"),
@@ -156,6 +161,11 @@ TEST_F(NextTokenTest, StringAndExponent)
 }
 
 // Members on number literals: only a digit makes the dot a fraction (#194)
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #194, "Lex an Int literal followed by a member as Int and
+ *   a dot"
+ */
 TEST_F(NextTokenTest, MembersOnNumberLiterals)
 {
     EXPECT_EQ(Lex("3.toString 1.5.floor .5.toInt"),

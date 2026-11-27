@@ -1,4 +1,8 @@
 // Tests for toStr and toInt (#63).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #63, "Emit code for toStr and toInt"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

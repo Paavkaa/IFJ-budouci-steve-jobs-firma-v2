@@ -23,6 +23,13 @@ Autori: xtmejvo00 - Vojtech Tmej, xpavelt00 - Tereza Pavelkova
  * and the parser frees.
  */
 
+/*
+ * AI review:
+ *   prompt: "Compare token_type_t with the IFJ26 specification, including
+ *   extensions. List spec elements without a token, tokens the spec does
+ *   not define, and tokens the lexer never emits."
+ */
+
 /**
  * @brief Catalogue of every token the lexer can produce.
  *

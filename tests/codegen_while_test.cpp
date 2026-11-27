@@ -1,4 +1,8 @@
 // Tests for while loops (#56).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #56, "Emit labels and jumps for while"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

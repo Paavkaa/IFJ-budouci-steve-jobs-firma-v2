@@ -37,6 +37,12 @@ were, it is error 6, never "try again" (#42).
 
 /* --- errors and types --- */
 
+/*
+ * AI review:
+ *   prompt: "Find every place in semantic.c and semantic_expr.c where one
+ *   construct can trigger two different error codes. For each, say which
+ *   code the analysis reports and which one the specification requires."
+ */
 bool sem_fail(Sem* s, int code, Pos pos, const char* fmt, ...)
 {
     /* the first error is the one that counts, translation ends there */
@@ -237,6 +243,14 @@ The return statement (#48c). How the codes split up:
     an annotation is mandatory as soon as a return occurs (Spec 2.3, p.6),
   - an incompatible type of the value is 6.
 */
+/*
+ * AI review:
+ *   prompt: "Write small IFJ26 functions that exercise each of rules 1 to 4
+ *   of Spec 2.3 (bare return, return with a value in a Unit function, no
+ *   annotation, an if as the last statement). For each, give the error
+ *   code check_return and check_fn_body produce and the one the
+ *   specification requires."
+ */
 static bool check_return(Sem* s, Node* st)
 {
     SymFunc* fn = s->fn;

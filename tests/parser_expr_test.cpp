@@ -95,6 +95,10 @@ TEST(PrecedenceCore, RejectsUnclosedParen)
 
 // Zaviraci zavorka bez oteviraci je platny lexem, chybna je az syntaxe
 // (Spec 6, s. 17, #195)
+/*
+ * AI refactor:
+ *   prompt: issue #195, "Report a stray closing parenthesis as a syntax error"
+ */
 TEST(PrecedenceCore, RejectsStrayClosingParen)
 {
     EXPECT_EQ(StatusOf(")\n"), 2);
@@ -220,6 +224,11 @@ TEST(ExprAst, ParenthesisedOperandStaysALeaf)
 
 // '.clen' po ')' se vaze jen na zavorku, ne na cely dosavadni vyraz:
 // '1 + ("ab").length' je 1 + 2, ne (1 + "ab").length
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
+ *   larger expression"
+ */
 TEST(ExprAst, MemberAfterParenBindsToTheParenOnly)
 {
     const ParsedExpr parsed("1 + (\"ab\").length\n");
@@ -237,6 +246,11 @@ TEST(ExprAst, MemberAfterParenBindsToTheParenOnly)
 }
 
 // Unarni minus bere cely clen: '-("ab").length' je -2
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
+ *   larger expression"
+ */
 TEST(ExprAst, UnaryMinusTakesTheWholeMemberChain)
 {
     const ParsedExpr parsed("-(\"ab\").length\n");
@@ -251,6 +265,11 @@ TEST(ExprAst, UnaryMinusTakesTheWholeMemberChain)
 }
 
 // Uvnitr dalsich zavorek uz to neni syntakticka chyba
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
+ *   larger expression"
+ */
 TEST(ExprAst, MemberAfterParenInsideParens)
 {
     const ParsedExpr parsed("((s).length) + 1\n");
@@ -266,6 +285,11 @@ TEST(ExprAst, MemberAfterParenInsideParens)
 
 // Zavorka kolem celeho vyrazu dal dava clen celemu vyrazu
 // a retezeni pokracuje: '(1 + 2).toString.length'
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
+ *   larger expression"
+ */
 TEST(ExprAst, MemberChainOnAParenthesisedSum)
 {
     const ParsedExpr parsed("\"a\" + (1 + 2).toString.length\n");
@@ -285,6 +309,11 @@ TEST(ExprAst, MemberChainOnAParenthesisedSum)
 }
 
 // Metoda s argumenty na zavorce uprostred vyrazu: '(v - 1).f(2) * v'
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
+ *   larger expression"
+ */
 TEST(ExprAst, MethodCallAfterParenIsAnOperand)
 {
     const ParsedExpr parsed("(v - 1).f(2) * v\n");
@@ -302,6 +331,11 @@ TEST(ExprAst, MethodCallAfterParenIsAnOperand)
 }
 
 // '()' je taky operand v zavorkach: '().toString'
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #193, "Fix member access on a parenthesized operand inside a
+ *   larger expression"
+ */
 TEST(ExprAst, MemberOnTheUnitLiteral)
 {
     const ParsedExpr parsed("\"x\" + ().toString\n");

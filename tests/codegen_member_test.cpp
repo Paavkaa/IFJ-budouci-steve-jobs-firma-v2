@@ -1,4 +1,9 @@
 // Tests for the value members toString, toInt, floor and length (#177).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #177, "Emit code for value members toString, toInt, floor and
+ *   length"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

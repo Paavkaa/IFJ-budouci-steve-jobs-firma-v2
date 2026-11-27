@@ -278,6 +278,11 @@ TEST_F(ScanNumberTest, RejectsAnExponentWithoutDigits)
 
 // A dot with a letter after it belongs to a member, not to the literal:
 // 3.toString is the Int 3 followed by '.' (Spec 1.1, p.2, #194).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #194, "Lex an Int literal followed by a member as Int and a
+ *   dot"
+ */
 TEST_F(ScanNumberTest, EndsAnIntLiteralBeforeTheDotOfAMember)
 {
     for (const char* input : {"3.toString", "42.length", "7.E"})

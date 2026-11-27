@@ -368,11 +368,21 @@ TEST_F(Call_, ToStringWorksOnAnyValue)
 
 // A member the receiver type does not have is an undefined function of that
 // type, so 3 (#190)
+/*
+ * AI refactor:
+ *   prompt: issue #190, "Report an unknown member with error 3 or 6 instead of
+ *   5"
+ */
 TEST_F(Call_, AMemberOnAWrongReceiverTypeIsThree)
 {
     EXPECT_EQ(Analyze(InFunc(TY_INT, Member(Int(5), "length"))), 3);
 }
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #190, "Report an unknown member with error 3 or 6 instead of
+ *   5"
+ */
 TEST_F(Call_, AnUnknownMemberIsThree)
 {
     EXPECT_EQ(Analyze(InFunc(TY_INT, Member(Str("abc"), "size"))), 3);
@@ -380,6 +390,11 @@ TEST_F(Call_, AnUnknownMemberIsThree)
 
 // Value members are written without an empty argument list (Spec 5.4, p.12),
 // so "abc".length() looks for a method length, which String does not have
+/*
+ * AI refactor:
+ *   prompt: issue #190, "Report an unknown member with error 3 or 6 instead of
+ *   5"
+ */
 TEST_F(Call_, AValueMemberWithParenthesesIsThree)
 {
     EXPECT_EQ(Analyze(InFunc(TY_INT, Member(Str("abc"), "length", {{}}))), 3);
@@ -420,6 +435,11 @@ TEST_F(Call_, AMethodArgumentIsCheckedLikeAnyOther)
     EXPECT_EQ(Analyze(program), 5);
 }
 
+/*
+ * AI refactor:
+ *   prompt: issue #190, "Report an unknown member with error 3 or 6 instead of
+ *   5"
+ */
 TEST_F(Call_, AMethodOfAnotherReceiverTypeIsNotFound)
 {
     Node* program = ProgramWithMain({
@@ -545,6 +565,11 @@ TEST_F(Ret, AReturnFromANestedBranchIsFine)
 
 // With CONTROL an if with else is an expression, so its branches give the
 // result (Spec 5.3, p.11, #189)
+/*
+ * AI refactor:
+ *   prompt: issue #189, "Accept an if with else as the result of a function
+ *   body"
+ */
 TEST_F(Ret, AnIntBodyEndingWithAnIfWithIntBranchesIsFine)
 {
     Node* program = ProgramWithMain({Func(
@@ -552,6 +577,11 @@ TEST_F(Ret, AnIntBodyEndingWithAnIfWithIntBranchesIsFine)
     EXPECT_EQ(Analyze(program), 0);
 }
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #189, "Accept an if with else as the result of a function
+ *   body"
+ */
 TEST_F(Ret, BranchesOfDifferentTypesAtTheEndOfABodyAreSix)
 {
     Node* program = ProgramWithMain({Func(
@@ -559,6 +589,11 @@ TEST_F(Ret, BranchesOfDifferentTypesAtTheEndOfABodyAreSix)
     EXPECT_EQ(Analyze(program), 6);
 }
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #189, "Accept an if with else as the result of a function
+ *   body"
+ */
 TEST_F(Ret, BranchesOfAnotherTypeThanTheReturnTypeAreSix)
 {
     Node* program = ProgramWithMain(
@@ -568,6 +603,11 @@ TEST_F(Ret, BranchesOfAnotherTypeThanTheReturnTypeAreSix)
 }
 
 // An Int branch of a Double function gets the conversion
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #189, "Accept an if with else as the result of a function
+ *   body"
+ */
 TEST_F(Ret, AnIntBranchAtTheEndOfADoubleBodyIsConverted)
 {
     Node* then_body = Block({Int(1)});
@@ -600,6 +640,11 @@ TEST_F(Ret, ANestedIfThatReturnsEverywhereIsFine)
 }
 
 // A branch ending with a return gives no value, the other one does
+/*
+ * AI refactor:
+ *   prompt: issue #189, "Accept an if with else as the result of a function
+ *   body"
+ */
 TEST_F(Ret, ANestedIfWithAValueWhereItDoesNotReturnIsFine)
 {
     Node* inner = If(True(), Block({Return(Int(1))}), Block({Int(2)}));
@@ -609,6 +654,11 @@ TEST_F(Ret, ANestedIfWithAValueWhereItDoesNotReturnIsFine)
     EXPECT_EQ(Analyze(program), 0);
 }
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #189, "Accept an if with else as the result of a function
+ *   body"
+ */
 TEST_F(Ret, ANestedIfWithAValueOfAnotherTypeIsSix)
 {
     Node* inner = If(True(), Block({Return(Int(1))}), Block({Str("x")}));
@@ -641,6 +691,11 @@ TEST_F(Ret, AnUnannotatedBodyEndingWithUnitBranchesInfersUnit)
     EXPECT_EQ(call->type, TY_UNIT);
 }
 
+/*
+ * AI refactor:
+ *   prompt: issue #189, "Accept an if with else as the result of a function
+ *   body"
+ */
 TEST_F(Ret, AnUnannotatedBodyEndingWithIntBranchesInfersInt)
 {
     Node* call = Call("f");
@@ -653,6 +708,11 @@ TEST_F(Ret, AnUnannotatedBodyEndingWithIntBranchesInfersInt)
 }
 
 // Int and Double branches meet in Double, the Int one gets the conversion
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #189, "Accept an if with else as the result of a function
+ *   body"
+ */
 TEST_F(Ret, AnUnannotatedBodyEndingWithIntAndDoubleBranchesInfersDouble)
 {
     Node* call = Call("f");

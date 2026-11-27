@@ -792,6 +792,13 @@ static Node* parse_atom(Parser* p)
     }
 }
 
+/*
+ * AI refactor:
+ *   prompt: "Move postfix '.member' and chained '(...)' call parsing
+ *   into parse_members so both atoms and parenthesized expressions
+ *   can share it."
+ */
+
 /**
  * @brief Attaches the postfix chain of '.member' and '(...)' argument groups
  *        that follows an operand ('x.length', 'x.plus(12)', 'x.foo()(1)').
@@ -1015,6 +1022,12 @@ static bool shift(Parser* p, stack_t* stack, sym_t shifted, size_t* open_parens)
 
     return push(stack, item);
 }
+
+/*
+ * AI review:
+ *   prompt: "Check postfix '.member' chains after ')' like
+ *   (a + b).toString so only the parenthesized handle reduces."
+ */
 
 /**
  * Precedence syntactic analysis of one expression (Zadani 2.2, p.4). The

@@ -1,4 +1,8 @@
 // Tests for ord and chr (#65).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #65, "Emit code for ord and chr"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

@@ -1,4 +1,8 @@
 // Tests for print (#61).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #61, "Emit code for print"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

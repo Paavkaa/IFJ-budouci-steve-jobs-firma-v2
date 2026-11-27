@@ -1,4 +1,8 @@
 // Tests for the for loop over an Int range (#173).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #173, "Emit code for the for loop"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

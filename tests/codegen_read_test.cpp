@@ -1,4 +1,9 @@
 // Tests for readLine, readInt and readDouble (#62) and readBoolean (#172).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issues #62, "Emit code for readLine, readInt and readDouble", and
+ *   #172, "Emit code for readBoolean"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

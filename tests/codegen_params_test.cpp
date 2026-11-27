@@ -1,4 +1,9 @@
 // Tests for parameter passing and return values (#54).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issues #54, "Emit parameter passing and return values", and #177,
+ *   "Emit code for value members toString, toInt, floor and length"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

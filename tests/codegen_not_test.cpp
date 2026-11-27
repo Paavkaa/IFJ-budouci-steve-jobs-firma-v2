@@ -1,4 +1,8 @@
 // Tests for the unary negation ! (#171).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #171, "Emit code for unary negation !"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

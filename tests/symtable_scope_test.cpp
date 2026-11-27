@@ -4,6 +4,11 @@ Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
 Autori: xpysden00 - Denis Pys
 */
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #18, "Implement scope stack on top of the symbol table"
+ */
+
 #include <gtest/gtest.h>
 
 #include <cstdio>

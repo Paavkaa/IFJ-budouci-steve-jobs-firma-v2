@@ -1,4 +1,8 @@
 // Tests for strLength and subStr (#64).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #64, "Emit code for strLength and subStr"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

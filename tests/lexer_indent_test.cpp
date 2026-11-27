@@ -257,6 +257,10 @@ TEST_F(IndentTest, CarriageReturnIsNotIndentation)
 
 // The Spec does not limit the nesting, so 100 levels open and close like
 // two do (#196)
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #196, "Allow more than 64 levels of indentation"
+ */
 TEST_F(IndentTest, DeepNestingOpensAndClosesEveryLevel)
 {
     std::string input;

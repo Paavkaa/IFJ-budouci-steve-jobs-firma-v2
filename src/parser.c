@@ -58,6 +58,13 @@ Synthesizes TOKEN_NEWLINE before pending TOKEN_DEDENT or TOKEN_EOF when the
 current logical line has content tokens and has not yet ended with NEWLINE.
  Never duplicates an existing TOKEN_NEWLINE.
 */
+
+/*
+ * AI review:
+ *    prompt: "Review this token-stream wrapper, is the newline synthesized in
+ *    exactly the right cases, can it ever emit two in a row, and does the
+ *    pending-raw mechanism cover several DEDENTs at one position?"
+ */
 static bool next_normalized_token(Parser* p, token_t* out)
 {
     token_t raw;
@@ -438,6 +445,13 @@ Shared parser for 'if <expr> then <branch_body> <else_part>'.
                          and a final 'else' is required across the whole chain.
  expr_context == false - the if is a statement: N_IF_STMT, 'else' optional.
 */
+
+/*
+ *   AI refactor:
+ *   prompt: "Structure a shared recursive-descent function for both
+ *   if-statements and if-expressions, handling mandatory else in
+ *   expression context, indentation matching, and else-if chaining."
+ */
 static Node* parse_if_construct(Parser* p, bool expr_context)
 {
     token_t if_tok;
@@ -683,6 +697,13 @@ static Node* parse_while_stmt(Parser* p)
 }
 
 /* Rules 79-90: <for_stmt> */
+
+/*
+ *   AI review:
+ *   prompt: "Review parse_for_stmt for inline and multiline headers,
+ *   'by' after 'until', variables named 'to' or 'by' in bounds, and
+ *   multiple 'if' guards. Does every invalid case trigger error 2?"
+ */
 static Node* parse_for_stmt(Parser* p)
 {
     token_t for_tok;
@@ -899,6 +920,12 @@ static Node* parse_inline_stmt(Parser* p)
 }
 
 /* Rules 37-53: <stmt_list> and <stmt_end> */
+
+/*
+ * AI review:
+ *   prompt: "Check parse_stmt_list for semicolons before DEDENT and
+ *   statements continuing directly after a block DEDENT."
+ */
 static bool parse_stmt_list(Parser* p, List* stmts)
 {
     for (;;)

@@ -1,4 +1,8 @@
 // Tests for the IFJcode26 program skeleton (#52).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #52, "Emit IFJcode26 header and program skeleton"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

@@ -1,4 +1,9 @@
 // Tests for extension methods: definitions (#175) and calls (#176).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issues #175, "Emit code for extension method definitions", and
+ *   #176, "Emit code for extension method calls"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

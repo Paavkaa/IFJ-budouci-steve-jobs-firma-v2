@@ -1,5 +1,9 @@
 // Tests for interpolated strings (#81): source code through the parser,
 // semantic analysis and the code generator.
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #81, "Implement INTERPOLATEDS"
+ */
 #include "codegen_test_util.h"
 
 extern "C"

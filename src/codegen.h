@@ -10,6 +10,9 @@ Autori: xpysden00 - Denis Pys
 #include "ast.h"
 #include <stdio.h>
 
+/*
+ * AI refactored and tested
+ */
 #define CODEGEN_OK 0
 #define CODEGEN_ERR_INTERNAL 99
 
@@ -21,6 +24,9 @@ Returns CODEGEN_OK, or CODEGEN_ERR_INTERNAL when writing or allocation fails,
 the AST breaks the contract above or contains a construct the generator does
 not support yet; the output is incomplete then and a message goes to stderr.
 */
+/*
+ * AI refactored and tested
+ */
 int codegen_generate(const Node* program, FILE* out);
 
 #endif // IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_CODEGEN_H
