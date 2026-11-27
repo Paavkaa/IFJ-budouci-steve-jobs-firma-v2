@@ -129,7 +129,8 @@ v~LL tabulce (podkapitola~\ref{sec:ll-tab}).
  78 & \id{<inline\_stmt>} $\to$ \id{<expr>} \\
  79 & \id{<for\_stmt>} $\to$ \id{TOKEN\_FOR} \id{<for\_head>} \id{TOKEN\_DO} \id{<branch\_body>} \\
  80 & \id{<for\_head>} $\to$ \id{<generator>} \id{<inline\_guards>} \\
- 81 & \id{<for\_head>} $\to$ \id{TOKEN\_NEWLINE} \id{TOKEN\_INDENT} \id{<generator>} \id{TOKEN\_NEWLINE} \id{<multiline\_guards>} \id{TOKEN\_DEDENT} \\
+ 81 & \id{<for\_head>} $\to$ \id{TOKEN\_NEWLINE} \id{TOKEN\_INDENT} \id{<generator>} \id{TOKEN\_NEWLINE} \\*
+     & \hspace{2em}\id{<multiline\_guards>} \id{TOKEN\_DEDENT} \\
  82 & \id{<generator>} $\to$ \id{TOKEN\_ID} \id{TOKEN\_LEFT\_ARROW} \id{<expr>} \id{<range\_op>} \id{<expr>} \id{<opt\_step>} \\
  83 & \id{<range\_op>} $\to$ \id{TOKEN\_ID} \\
  84 & \id{<opt\_step>} $\to$ \id{TOKEN\_ID} \id{<expr>} \\
