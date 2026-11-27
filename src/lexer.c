@@ -18,7 +18,7 @@ Autori: xtmejvo00 - Vojtech Tmej, xpavelt00 - Tereza Pavelkova
  * runtime, which is what lets lexer_state_init decide to allocate. */
 static lexer_t l;
 
-//utils
+// utils
 static bool is_id_start(int c)
 {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
@@ -29,26 +29,35 @@ static bool is_id_part(int c)
     return is_id_start(c) || (c >= '0' && c <= '9');
 }
 
-static bool is_digit(int c) { return c >= '0' && c <= '9'; }
-
+static bool is_digit(int c)
+{
+    return c >= '0' && c <= '9';
+}
 
 int lexer_escape_value(int c)
 {
     switch (c)
     {
-    case '\\': return '\\';
-    case '"': return '"';
-    case 'n': return '\n';
-    case 'r': return '\r';
-    case 't': return '\t';
-    default: return EOF;
+    case '\\':
+        return '\\';
+    case '"':
+        return '"';
+    case 'n':
+        return '\n';
+    case 'r':
+        return '\r';
+    case 't':
+        return '\t';
+    default:
+        return EOF;
     }
 }
 
 char* decode(const char* body, size_t length, bool multiline)
 {
     char* out = malloc(length + 1); /* decoding only ever shrinks */
-    if (out == NULL) return NULL;
+    if (out == NULL)
+        return NULL;
 
     size_t n = 0;
     for (size_t i = 0; i < length; i++)
@@ -66,7 +75,6 @@ char* decode(const char* body, size_t length, bool multiline)
     out[n] = '\0';
     return out;
 }
-
 
 // ----
 
@@ -242,8 +250,7 @@ token_t lexer_next_token(void)
             l.line_start = true;
             return token;
         }
-    }
-    while (skipped != LEXER_SKIP_NONE);
+    } while (skipped != LEXER_SKIP_NONE);
 
     token.line = l.line;
     token.col = l.col;
@@ -296,7 +303,6 @@ token_t lexer_next_token(void)
                 l.indent_depth--;
                 l.pending_dedent++;
             }
-
 
             if (indent != l.indent_stack[l.indent_depth - 1])
             {
@@ -376,7 +382,8 @@ int lexer_read_char(lexer_t* lexer)
 
     if (c == EOF)
     {
-        if (ferror(lexer->file)) lexer->error = LEXER_READ_ERROR;
+        if (ferror(lexer->file))
+            lexer->error = LEXER_READ_ERROR;
         return c;
     }
 
@@ -414,7 +421,8 @@ int lexer_peek_char(lexer_t* lexer, size_t n)
     for (size_t i = 0; i < n; i++)
     {
         c = lexer_read_char(lexer);
-        if (c == EOF) break;
+        if (c == EOF)
+            break;
     }
     lexer_rewind(lexer, lexer->pos - start);
     return c;
@@ -428,7 +436,8 @@ const char* lexer_lexeme(const lexer_t* lexer, size_t* length)
 
 void lexer_commit(lexer_t* lexer)
 {
-    if (lexer->pos == 0) return;
+    if (lexer->pos == 0)
+        return;
     for (size_t i = 0; i < lexer->pos; i++)
     {
         if (lexer->buf[i] == '\n')
@@ -450,7 +459,8 @@ bool lexer_keyword_lookup(const char* word, size_t length, token_type_t* type)
 {
     for (size_t i = 0; i < sizeof keywords / sizeof keywords[0]; i++)
     {
-        if (strlen(keywords[i].word) == length && memcmp(keywords[i].word, word, length) == 0)
+        if (strlen(keywords[i].word) == length &&
+            memcmp(keywords[i].word, word, length) == 0)
         {
             *type = keywords[i].type;
             return true;
@@ -683,9 +693,12 @@ static bool scan_single_quoted(lexer_t* lexer)
     for (;;)
     {
         int c = lexer_read_char(lexer);
-        if (c == '"') return true;
-        if (c == EOF) return false;
-        if (c == '\n') return false;
+        if (c == '"')
+            return true;
+        if (c == EOF)
+            return false;
+        if (c == '\n')
+            return false;
         if (c == '\\' && lexer_escape_value(lexer_read_char(lexer)) == EOF)
         {
             return false;
@@ -698,8 +711,10 @@ static bool scan_triple_quoted(lexer_t* lexer)
     for (;;)
     {
         int c = lexer_read_char(lexer);
-        if (c == EOF) return false;
-        if (c == '"' && lexer_peek_char(lexer, 1) == '"' && lexer_peek_char(lexer, 2) == '"')
+        if (c == EOF)
+            return false;
+        if (c == '"' && lexer_peek_char(lexer, 1) == '"' &&
+            lexer_peek_char(lexer, 2) == '"')
         {
             lexer_read_char(lexer);
             lexer_read_char(lexer);
@@ -717,7 +732,8 @@ void lexer_scan_string(lexer_t* lexer, token_t* token)
     token->line = lexer->line;
     token->col = lexer->col;
 
-    bool multiline = lexer_peek_char(lexer, 2) == '"' && lexer_peek_char(lexer, 3) == '"';
+    bool multiline =
+        lexer_peek_char(lexer, 2) == '"' && lexer_peek_char(lexer, 3) == '"';
 
     size_t delimiter_length = multiline ? 3 : 1;
 
@@ -735,7 +751,8 @@ void lexer_scan_string(lexer_t* lexer, token_t* token)
     size_t len;
     const char* word = lexer_lexeme(lexer, &len);
 
-    char* value = decode(word + delimiter_length, len - 2 * delimiter_length, multiline);
+    char* value =
+        decode(word + delimiter_length, len - 2 * delimiter_length, multiline);
     if (value == NULL)
     {
         lexer->error = LEXER_ALLOC_ERROR;
@@ -752,7 +769,8 @@ void lexer_scan_string(lexer_t* lexer, token_t* token)
 static char* decode_interp(const char* body, size_t length, bool multiline)
 {
     char* out = malloc(length + 1); /* decoding only ever shrinks */
-    if (out == NULL) return NULL;
+    if (out == NULL)
+        return NULL;
 
     size_t n = 0;
     for (size_t i = 0; i < length; i++)
@@ -784,7 +802,8 @@ static bool scan_interp_chunk(lexer_t* lexer, bool multiline)
     for (;;)
     {
         int c = lexer_peek_char(lexer, 1);
-        if (c == EOF) return false;
+        if (c == EOF)
+            return false;
         if (c == '"' && (!multiline || (lexer_peek_char(lexer, 2) == '"' &&
                                         lexer_peek_char(lexer, 3) == '"')))
         {
@@ -792,12 +811,14 @@ static bool scan_interp_chunk(lexer_t* lexer, bool multiline)
         }
         if (c == '$')
         {
-            if (lexer_peek_char(lexer, 2) != '$') return true;
+            if (lexer_peek_char(lexer, 2) != '$')
+                return true;
             lexer_read_char(lexer);
             lexer_read_char(lexer);
             continue;
         }
-        if (!multiline && c == '\n') return false;
+        if (!multiline && c == '\n')
+            return false;
 
         lexer_read_char(lexer);
         if (!multiline && c == '\\' &&
@@ -812,7 +833,8 @@ void lexer_scan_interp_begin(lexer_t* lexer, token_t* token)
 {
     assert(lexer->pos == 0);
     assert(lexer->error == LEXER_NO_ERROR);
-    assert(lexer_peek_char(lexer, 1) == 's' && lexer_peek_char(lexer, 2) == '"');
+    assert(lexer_peek_char(lexer, 1) == 's' &&
+           lexer_peek_char(lexer, 2) == '"');
 
     token->line = lexer->line;
     token->col = lexer->col;
@@ -825,14 +847,16 @@ void lexer_scan_interp_begin(lexer_t* lexer, token_t* token)
 
     /* the same rule as lexer_scan_string: three quotes open a multiline
      * string, so s"""" is s""" followed by text */
-    bool multiline = lexer_peek_char(lexer, 3) == '"' && lexer_peek_char(lexer, 4) == '"';
+    bool multiline =
+        lexer_peek_char(lexer, 3) == '"' && lexer_peek_char(lexer, 4) == '"';
     size_t length = multiline ? 4 : 2;
     for (size_t i = 0; i < length; i++)
     {
         lexer_read_char(lexer);
     }
 
-    lexer->interp[lexer->interp_depth++] = (lexer_interp_t){.multiline = multiline};
+    lexer->interp[lexer->interp_depth++] =
+        (lexer_interp_t){.multiline = multiline};
     token->type = TOKEN_INTERP_BEGIN;
     token->attr.str = NULL;
     lexer_commit(lexer);
@@ -851,7 +875,8 @@ void lexer_scan_interp_text(lexer_t* lexer, token_t* token)
 
     if (!scan_interp_chunk(lexer, top->multiline))
     {
-        if (lexer->error == LEXER_NO_ERROR) lexer->error = LEXER_LEX_ERROR;
+        if (lexer->error == LEXER_NO_ERROR)
+            lexer->error = LEXER_LEX_ERROR;
         return;
     }
 
@@ -979,7 +1004,6 @@ bool lexer_scan_operator(lexer_t* lexer, token_t* token)
         return true;
     }
 
-
     lexer->error = LEXER_LEX_ERROR;
     return false;
 }
@@ -992,7 +1016,8 @@ lexer_skip_t lexer_skip_comment(lexer_t* lexer)
     // INLINE COMMENT
     if (lexer_peek_char(lexer, 1) == '/' && lexer_peek_char(lexer, 2) == '/')
     {
-        while (lexer_peek_char(lexer, 1) != '\n' && lexer_peek_char(lexer, 1) != EOF)
+        while (lexer_peek_char(lexer, 1) != '\n' &&
+               lexer_peek_char(lexer, 1) != EOF)
         {
             lexer_read_char(lexer);
         }
@@ -1061,7 +1086,6 @@ lexer_skip_t lexer_skip_comment(lexer_t* lexer)
     return LEXER_SKIP_NONE;
 }
 
-
 void lexer_note_token(lexer_t* lexer, const token_t* token)
 {
     if (!lexer->line_has_token)
@@ -1083,7 +1107,8 @@ void lexer_note_token(lexer_t* lexer, const token_t* token)
          * without its '(' is still a valid lexeme, the depth stays at zero and
          * the parser reports the syntax error 2 (#195) */
         if (lexer->interp_depth > 0 &&
-            lexer->paren_depth == lexer->interp[lexer->interp_depth - 1].paren_depth)
+            lexer->paren_depth ==
+                lexer->interp[lexer->interp_depth - 1].paren_depth)
         {
             lexer->error = LEXER_LEX_ERROR;
         }
@@ -1118,7 +1143,8 @@ lexer_skip_t lexer_skip_line_end(lexer_t* lexer)
 
         if (indent <= lexer->logical_line_indent)
         {
-            lexer->error = LEXER_LEX_ERROR; // Check correct error number - spec. doesn't say it
+            lexer->error = LEXER_LEX_ERROR; // Check correct error number -
+                                            // spec. doesn't say it
             return LEXER_SKIP_ERROR;
         }
 

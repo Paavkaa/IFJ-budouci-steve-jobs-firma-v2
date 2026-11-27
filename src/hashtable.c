@@ -27,7 +27,7 @@ typedef struct Slot
 
 struct Hashtable
 {
-    Slot* slots;            // own allocation: growth swaps out just this array
+    Slot* slots; // own allocation: growth swaps out just this array
     size_t capacity;
     size_t count;           //  live entries (SLOT_OCCUPIED)
     size_t tombstones;      //  deleted slots (SLOT_TOMBSTONE)

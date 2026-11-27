@@ -5,11 +5,15 @@
 
 using namespace cg;
 
-namespace {
+namespace
+{
 
-class FramesTest : public CodegenTest {};
+class FramesTest : public CodegenTest
+{
+};
 
-TEST_F(FramesTest, LocalLivesInTheFunctionFrame) {
+TEST_F(FramesTest, LocalLivesInTheFunctionFrame)
+{
     Output out = Generate(Program({Main("run", Block({Var("x", Int(5))}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
     long push = out.Find("PUSHFRAME");
@@ -18,12 +22,13 @@ TEST_F(FramesTest, LocalLivesInTheFunctionFrame) {
     EXPECT_GT(out.Find("MOVE LF@x$1 int@5"), push + 1);
 }
 
-TEST_F(FramesTest, AllDefvarsComeRightAfterPushframe) {
+TEST_F(FramesTest, AllDefvarsComeRightAfterPushframe)
+{
     // Including the one from the nested block, so a block that later sits in a
     // loop body never repeats its DEFVAR.
-    Output out = Generate(Program({Main(
-        "run", Block({Var("a", Int(1)), Assign("a", Int(2)),
-                      Block({Var("b", Int(3))}), Var("c", Int(4))}))}));
+    Output out = Generate(Program(
+        {Main("run", Block({Var("a", Int(1)), Assign("a", Int(2)),
+                            Block({Var("b", Int(3))}), Var("c", Int(4))}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
     long push = out.Find("PUSHFRAME");
     ASSERT_GE(push, 0);
@@ -31,26 +36,30 @@ TEST_F(FramesTest, AllDefvarsComeRightAfterPushframe) {
     EXPECT_EQ(out.lines[push + 2], "DEFVAR LF@b$2");
     EXPECT_EQ(out.lines[push + 3], "DEFVAR LF@c$3");
     EXPECT_EQ(out.lines[push + 4], "MOVE LF@a$1 int@1");
-    for (const std::string &line : out.lines) {
-        if (line.rfind("DEFVAR", 0) == 0) {
+    for (const std::string& line : out.lines)
+    {
+        if (line.rfind("DEFVAR", 0) == 0)
+        {
             EXPECT_EQ(out.Count(line), 1u) << line;
         }
     }
 }
 
-TEST_F(FramesTest, ShadowingDefinitionGetsItsOwnVariable) {
+TEST_F(FramesTest, ShadowingDefinitionGetsItsOwnVariable)
+{
     // var x = 1; { var x = 2; var y = x }; var z = x
-    Output out = Generate(Program({Main(
-        "run", Block({Var("x", Int(1)),
-                      Block({Var("x", Int(2)), Var("y", Ident("x"))}),
-                      Var("z", Ident("x"))}))}));
+    Output out = Generate(Program(
+        {Main("run", Block({Var("x", Int(1)),
+                            Block({Var("x", Int(2)), Var("y", Ident("x"))}),
+                            Var("z", Ident("x"))}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
     EXPECT_GE(out.Find("MOVE LF@x$2 int@2"), 0);
     EXPECT_GE(out.Find("MOVE LF@y$3 LF@x$2"), 0);
     EXPECT_GE(out.Find("MOVE LF@z$4 LF@x$1"), 0);
 }
 
-TEST_F(FramesTest, InitializerSeesTheOuterVariable) {
+TEST_F(FramesTest, InitializerSeesTheOuterVariable)
+{
     // { var x = 1; { var x = x } } - the right side is still the outer x
     Output out = Generate(Program({Main(
         "run", Block({Var("x", Int(1)), Block({Var("x", Ident("x"))})}))}));
@@ -58,17 +67,19 @@ TEST_F(FramesTest, InitializerSeesTheOuterVariable) {
     EXPECT_GE(out.Find("MOVE LF@x$2 LF@x$1"), 0);
 }
 
-TEST_F(FramesTest, AssignmentWritesTheVisibleVariable) {
-    Output out = Generate(Program({Main(
-        "run", Block({Var("x", Int(1)),
-                      Block({Var("x", Int(2)), Assign("x", Int(3))}),
-                      Assign("x", Int(4))}))}));
+TEST_F(FramesTest, AssignmentWritesTheVisibleVariable)
+{
+    Output out = Generate(Program(
+        {Main("run", Block({Var("x", Int(1)),
+                            Block({Var("x", Int(2)), Assign("x", Int(3))}),
+                            Assign("x", Int(4))}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
     EXPECT_GE(out.Find("MOVE LF@x$2 int@3"), 0);
     EXPECT_GE(out.Find("MOVE LF@x$1 int@4"), 0);
 }
 
-TEST_F(FramesTest, CallGetsAFreshTemporaryFrame) {
+TEST_F(FramesTest, CallGetsAFreshTemporaryFrame)
+{
     Output out = Generate(Program({Func("helper", TY_UNIT, Block({})),
                                    Main("run", Block({CallStmt("helper")}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
@@ -78,8 +89,9 @@ TEST_F(FramesTest, CallGetsAFreshTemporaryFrame) {
     EXPECT_EQ(out.lines[call - 1], "CREATEFRAME");
 }
 
-TEST_F(FramesTest, CallAsExpressionStatement) {
-    Node *stmt = New(N_EXPR_STMT);
+TEST_F(FramesTest, CallAsExpressionStatement)
+{
+    Node* stmt = New(N_EXPR_STMT);
     stmt->expr_stmt.expr = Call("helper");
     Output out = Generate(Program(
         {Func("helper", TY_UNIT, Block({})), Main("run", Block({stmt}))}));
@@ -87,7 +99,8 @@ TEST_F(FramesTest, CallAsExpressionStatement) {
     EXPECT_GE(out.Find("CALL $helper"), 0);
 }
 
-TEST_F(FramesTest, SingleLineBodyCanBeACall) {
+TEST_F(FramesTest, SingleLineBodyCanBeACall)
+{
     // def wrap(): Unit = helper()
     Output out = Generate(Program({Func("helper", TY_UNIT, Block({})),
                                    Func("wrap", TY_UNIT, Call("helper")),
@@ -99,7 +112,8 @@ TEST_F(FramesTest, SingleLineBodyCanBeACall) {
     EXPECT_EQ(out.lines[wrap + 3], "CALL $helper");
 }
 
-TEST_F(FramesTest, MutualRecursion) {
+TEST_F(FramesTest, MutualRecursion)
+{
     // Functions may call each other before their definition (Spec 2.3, p.6).
     Output out = Generate(Program(
         {Main("run", Block({CallStmt("ping")})),
@@ -119,11 +133,12 @@ TEST_F(FramesTest, MutualRecursion) {
     EXPECT_EQ(out.lines[pong + 2], "DEFVAR LF@n$1");
 }
 
-TEST_F(FramesTest, ConstantsUseTheTargetNotation) {
-    Output out = Generate(Program({Main(
-        "run", Block({Var("i", Int(1000000)), Var("d", Double(1.5)),
-                      Var("t", Bool(true)), Var("f", Bool(false)),
-                      Var("s", String("a b#c\\d\n\"x\t"))}))}));
+TEST_F(FramesTest, ConstantsUseTheTargetNotation)
+{
+    Output out = Generate(Program(
+        {Main("run", Block({Var("i", Int(1000000)), Var("d", Double(1.5)),
+                            Var("t", Bool(true)), Var("f", Bool(false)),
+                            Var("s", String("a b#c\\d\n\"x\t"))}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
     char expected_double[64];
     snprintf(expected_double, sizeof expected_double, "MOVE LF@d$2 float@%a",
@@ -136,14 +151,17 @@ TEST_F(FramesTest, ConstantsUseTheTargetNotation) {
               0);
 }
 
-TEST_F(FramesTest, EmptyStringIsJustThePrefix) {
-    Output out = Generate(Program({Main("run", Block({Var("s", String(""))}))}));
+TEST_F(FramesTest, EmptyStringIsJustThePrefix)
+{
+    Output out =
+        Generate(Program({Main("run", Block({Var("s", String(""))}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
     EXPECT_GE(out.Find("MOVE LF@s$1 string@"), 0);
 }
 
-TEST_F(FramesTest, TermExpressionStatementProducesNoCode) {
-    Node *stmt = New(N_EXPR_STMT);
+TEST_F(FramesTest, TermExpressionStatementProducesNoCode)
+{
+    Node* stmt = New(N_EXPR_STMT);
     stmt->expr_stmt.expr = Int(7);
     Output out = Generate(Program({Main("run", Block({stmt}))}));
     ASSERT_EQ(out.rc, CODEGEN_OK);
@@ -152,18 +170,22 @@ TEST_F(FramesTest, TermExpressionStatementProducesNoCode) {
     EXPECT_EQ(out.lines[push + 1], "POPFRAME");
 }
 
-TEST_F(FramesTest, UndefinedVariableIsAnInternalError) {
+TEST_F(FramesTest, UndefinedVariableIsAnInternalError)
+{
     Output out =
         Generate(Program({Main("run", Block({Var("y", Ident("nope"))}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
-TEST_F(FramesTest, AssignmentToUndefinedVariableIsAnInternalError) {
-    Output out = Generate(Program({Main("run", Block({Assign("nope", Int(1))}))}));
+TEST_F(FramesTest, AssignmentToUndefinedVariableIsAnInternalError)
+{
+    Output out =
+        Generate(Program({Main("run", Block({Assign("nope", Int(1))}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);
 }
 
-TEST_F(FramesTest, UnknownFunctionIsAnInternalError) {
+TEST_F(FramesTest, UnknownFunctionIsAnInternalError)
+{
     // Neither a user function nor a built-in one.
     Output out = Generate(Program({Main("run", Block({CallStmt("nope")}))}));
     EXPECT_EQ(out.rc, CODEGEN_ERR_INTERNAL);

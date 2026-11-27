@@ -79,7 +79,7 @@ typedef enum
     TOKEN_NEQ,
     // 6. priority: logical AND, OR
     TOKEN_AND, /* BOOLTHEN only */
-    TOKEN_OR, /* BOOLTHEN only */
+    TOKEN_OR,  /* BOOLTHEN only */
 
     /* assignment */
     TOKEN_ASSIGN, /* "=", not an expression operator */
@@ -89,8 +89,8 @@ typedef enum
     TOKEN_RPAR,
     TOKEN_COLON,
     TOKEN_COMMA,
-    TOKEN_SEMICOLON, /* statement separator */
-    TOKEN_DOT, /* punctuation only; "1.5" is one literal */
+    TOKEN_SEMICOLON,  /* statement separator */
+    TOKEN_DOT,        /* punctuation only; "1.5" is one literal */
     TOKEN_LEFT_ARROW, /* CONTROL only */
     /* a lone '_' (Spec 1.1, p.2): not an identifier but reserved for the
      * extensions, so no payload and no rule of the parser takes it (#187);
@@ -128,10 +128,10 @@ typedef enum
 
 typedef union
 {
-    char* str; /* TOKEN_ID, TOKEN_STRING_LIT */
+    char* str;       /* TOKEN_ID, TOKEN_STRING_LIT */
     int64_t int_val; /* TOKEN_INT_LIT */
-    double dbl_val; /* TOKEN_DOUBLE_LIT */
-    int level; /* TOKEN_INDENT, TOKEN_DEDENT */
+    double dbl_val;  /* TOKEN_DOUBLE_LIT */
+    int level;       /* TOKEN_INDENT, TOKEN_DEDENT */
 } token_attr_t;
 
 typedef struct
@@ -139,7 +139,7 @@ typedef struct
     token_type_t type;
     token_attr_t attr;
     int line; /* line number of the token, starts at 1 */
-    int col; /* column number of the token, starts at 1 */
+    int col;  /* column number of the token, starts at 1 */
 } token_t;
 
 static const struct
@@ -179,28 +179,15 @@ static const struct
     const char* lexeme;
     token_type_t type;
 } operators[] = {
-    {"==", TOKEN_EQ},
-    {"!=", TOKEN_NEQ},
-    {"<=", TOKEN_LEQ},
-    {">=", TOKEN_GEQ},
-    {"&&", TOKEN_AND},
-    {"||", TOKEN_OR},
+    {"==", TOKEN_EQ},         {"!=", TOKEN_NEQ},   {"<=", TOKEN_LEQ},
+    {">=", TOKEN_GEQ},        {"&&", TOKEN_AND},   {"||", TOKEN_OR},
     {"<-", TOKEN_LEFT_ARROW},
 
-    {"!", TOKEN_NOT},
-    {"*", TOKEN_MUL},
-    {"/", TOKEN_DIV},
-    {"+", TOKEN_PLUS},
-    {"-", TOKEN_MINUS},
-    {"<", TOKEN_LT},
-    {">", TOKEN_GT},
-    {"=", TOKEN_ASSIGN},
-    {"(", TOKEN_LPAR},
-    {")", TOKEN_RPAR},
-    {":", TOKEN_COLON},
-    {",", TOKEN_COMMA},
-    {";", TOKEN_SEMICOLON},
-    {".", TOKEN_DOT},
+    {"!", TOKEN_NOT},         {"*", TOKEN_MUL},    {"/", TOKEN_DIV},
+    {"+", TOKEN_PLUS},        {"-", TOKEN_MINUS},  {"<", TOKEN_LT},
+    {">", TOKEN_GT},          {"=", TOKEN_ASSIGN}, {"(", TOKEN_LPAR},
+    {")", TOKEN_RPAR},        {":", TOKEN_COLON},  {",", TOKEN_COMMA},
+    {";", TOKEN_SEMICOLON},   {".", TOKEN_DOT},
 };
 
 /* The translator reads one program, so the lexer keeps a single private
@@ -222,4 +209,4 @@ typedef struct
 
 lexer_status_t lexer_status(void);
 
-#endif //IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_LEXER_H
+#endif // IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_LEXER_H
