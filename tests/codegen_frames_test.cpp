@@ -1,4 +1,9 @@
 // Tests for frames, local variables and function calls (#53).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issues #53, "Emit frames and function calls", and #62, "Emit code
+ *   for readLine, readInt and readDouble"
+ */
 #include "codegen_test_util.h"
 
 #include <cstdio>

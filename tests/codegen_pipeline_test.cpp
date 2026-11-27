@@ -1,6 +1,12 @@
 // Tests for source code run through the parser, semantic analysis and the
 // code generator, the way main.c chains them (#66), and for the literal ()
 // the parser builds.
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issues #66, "Route generated code to stdout and diagnostics to
+ *   stderr", and #132, "Deliver the semantic analyser as a two-pass AST
+ *   annotator"
+ */
 #include "codegen_test_util.h"
 
 extern "C" {

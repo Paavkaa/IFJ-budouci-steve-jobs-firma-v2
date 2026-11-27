@@ -1,4 +1,8 @@
 // Tests for relational operators (#59).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #59, "Emit relational operators"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

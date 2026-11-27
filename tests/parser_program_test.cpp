@@ -71,12 +71,22 @@ TEST(ParserProgram, RejectsExtraPrologSegments) {
 
 // A lone '_' is a lexeme but not an identifier (Spec 1.1, p.2), so every use
 // of it is a syntax error - the three ERR_SYN programs of the trial (#187)
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #187, "Lex a lone underscore as a token so its use is a
+ *   syntax error"
+ */
 TEST(ParserProgram, RejectsALoneUnderscore) {
     ExpectCode("import ifj26._\n", 2);
     ExpectCode(InFunc("  val _ = 1\n"), 2);
     ExpectCode(InFunc("  var x = 1\n  _ = 3\n"), 2);
 }
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #187, "Lex a lone underscore as a token so its use is a
+ *   syntax error"
+ */
 TEST(ParserProgram, AcceptsIdentifiersStartingWithUnderscore) {
     ExpectCode(InFunc("  val _x = 1\n  val __ = _x\n  val a_b = __\n"), 0);
 }
@@ -88,6 +98,10 @@ TEST(ParserProgram, AcceptsPrologOnly) {
 }
 
 // A ')' without its '(' is a syntax error, not a lexical one (#195)
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #195, "Report a stray closing parenthesis as a syntax error"
+ */
 TEST(ParserProgram, RejectsAStrayClosingParen) {
     ExpectCode(InFunc("  val x = (1 + 2))\n"), 2);
     ExpectCode(InFunc("  )\n"), 2);
@@ -158,12 +172,22 @@ TEST(ParserProgram, AcceptsEveryTypeKeyword) {
 
 // A name in place of a type is an undefined type, a semantic error 3 that
 // the parser reports only once the whole program is syntactically fine (#197)
+/*
+ * AI refactor:
+ *   prompt: issue #197, "Report a name used as a type as undefined type error
+ *   3"
+ */
 TEST(ParserProgram, ReportsAnUnknownTypeNameAsThree) {
     ExpectCode("import ifj26.*\ndef f(a: Foo) = a\n", 3);
     ExpectCode("import ifj26.*\ndef f(): Foo = 1\n", 3);
     ExpectCode(InFunc("  val x: Integer = 1\n"), 3);
 }
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #197, "Report a name used as a type as undefined type error
+ *   3"
+ */
 TEST(ParserProgram, PrefersASyntaxErrorToAnUnknownTypeName) {
     ExpectCode("import ifj26.*\ndef f(a: Foo): Int = 1\nval\n", 2);
 }

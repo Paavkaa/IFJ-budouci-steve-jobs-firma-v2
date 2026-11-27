@@ -1,4 +1,8 @@
 // Tests for AST node allocation defaults.
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #57, "Emit arithmetic operators with type materialization"
+ */
 #include <gtest/gtest.h>
 
 extern "C" {

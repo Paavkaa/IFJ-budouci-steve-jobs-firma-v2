@@ -4,6 +4,11 @@ Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
 Autori: xpysden00 - Denis Pys
 */
 
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #19, "Implement the global function table"
+ */
+
 #include <gtest/gtest.h>
 
 #include <string>

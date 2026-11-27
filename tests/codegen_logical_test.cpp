@@ -1,4 +1,8 @@
 // Tests for the short-circuit operators && and ||.
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #182, "Emit short-circuit code for && and ||"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

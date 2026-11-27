@@ -1,4 +1,8 @@
 // Tests for string concatenation (#60).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #60, "Emit string concatenation"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

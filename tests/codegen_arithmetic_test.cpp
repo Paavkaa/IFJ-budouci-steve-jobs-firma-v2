@@ -1,4 +1,9 @@
 // Tests for arithmetic operators (#57).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issues #57, "Emit arithmetic operators with type materialization",
+ *   and #58, "Emit integer division rounding toward zero"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

@@ -1,4 +1,8 @@
 // Tests for if statements (#55).
+/*
+ * AI coworked, refactor, tested:
+ *   prompt: issue #55, "Emit labels and jumps for if"
+ */
 #include "codegen_test_util.h"
 
 using namespace cg;

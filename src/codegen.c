@@ -151,6 +151,9 @@ typedef struct
 
 /* Writes one formatted instruction line. Write errors are checked once at the
  * end through ferror. */
+/*
+ * AI refactored and tested
+ */
 static void emit(Gen* g, const char* fmt, ...)
 {
     va_list args;
@@ -162,6 +165,9 @@ static void emit(Gen* g, const char* fmt, ...)
 
 /* Reports a node the generator cannot translate and returns false so the
  * caller can propagate the failure. */
+/*
+ * AI refactored and tested
+ */
 static bool unsupported(const Node* node)
 {
     fprintf(stderr, "codegen: unsupported construct (node kind %d) at %d:%d\n",
@@ -171,6 +177,9 @@ static bool unsupported(const Node* node)
 
 /* Makes name visible as the variable described by b. False if allocation
  * fails. */
+/*
+ * AI refactored and tested
+ */
 static bool bind(Gen* g, Binding b)
 {
     if (g->binding_count == g->binding_cap)
@@ -192,6 +201,9 @@ static bool bind(Gen* g, Binding b)
 /* Returns the innermost visible variable called name, NULL (with a message)
  * if there is none - semantic analysis rejects that program (error 3). The
  * pointer is valid only until the next bind. */
+/*
+ * AI refactored and tested
+ */
 static const Binding* resolve(const Gen* g, const char* name)
 {
     for (size_t i = g->binding_count; i > 0; i--)
@@ -206,6 +218,9 @@ static const Binding* resolve(const Gen* g, const char* name)
 }
 
 /* Writes the operand of a variable, e.g. "LF@count$2" or "LF@%p1". */
+/*
+ * AI refactored and tested
+ */
 static void put_var(Gen* g, const Binding* b)
 {
     if (b->is_param)
@@ -221,6 +236,9 @@ static void put_var(Gen* g, const Binding* b)
 /* Writes a string constant. Characters 0-32, '#', '\' and everything
  * outside printable ASCII go out as a three-digit \xyz escape (Spec 7.3,
  * p.20); the value itself is never quoted. */
+/*
+ * AI refactored and tested
+ */
 static void put_string(Gen* g, const char* value)
 {
     fputs("string@", g->out);
@@ -239,6 +257,9 @@ static void put_string(Gen* g, const char* value)
 
 /* True for a statement node; any other node in statement position is an
  * expression whose value is the statement's value. */
+/*
+ * AI refactored and tested
+ */
 static bool is_statement(const Node* node)
 {
     switch (node->kind)
@@ -258,6 +279,9 @@ static bool is_statement(const Node* node)
 }
 
 /* True for a literal or a variable, which can be written as an operand. */
+/*
+ * AI refactored and tested
+ */
 static bool is_term(const Node* expr)
 {
     switch (expr->kind)
@@ -275,6 +299,9 @@ static bool is_term(const Node* expr)
 
 /* Writes a term as an operand: float in printf's %a form (Spec 7.3, p.20),
  * a variable as its LF name. False if a variable is not visible. */
+/*
+ * AI refactored and tested
+ */
 static bool put_term(Gen* g, const Node* term)
 {
     switch (term->kind)
@@ -314,6 +341,9 @@ static bool put_term(Gen* g, const Node* term)
 
 /* Returns the user function called name, NULL if there is none (a built-in
  * function or a program semantic analysis would reject). */
+/*
+ * AI refactored and tested
+ */
 static const Node* find_function(const Gen* g, const char* name)
 {
     for (const Node* item = g->program->program.items.head; item != NULL;
@@ -329,6 +359,9 @@ static const Node* find_function(const Gen* g, const char* name)
 
 /* Returns the number of nodes in every inner list of lists together:
  * arguments of N_ARG_LISTs or parameters of N_PARAM_LISTs. */
+/*
+ * AI refactored and tested
+ */
 static unsigned count_nested(const List* lists, bool params)
 {
     unsigned count = 0;
@@ -344,10 +377,16 @@ static unsigned count_nested(const List* lists, bool params)
     return count;
 }
 
+/*
+ * AI refactored and tested
+ */
 static bool gen_expr(Gen* g, const Node* expr);
 
 /* Declares TF@%p<n> and moves the term arg into it. False if a variable is
  * not visible. */
+/*
+ * AI refactored and tested
+ */
 static bool move_arg(Gen* g, unsigned n, const Node* arg)
 {
     emit(g, "DEFVAR TF@%%p%u", n);
@@ -361,6 +400,9 @@ static bool move_arg(Gen* g, unsigned n, const Node* arg)
  * at the top of the file. first, unless NULL, goes before the arguments as
  * TF@%p1: the receiver of an extension method. count includes it. False on
  * failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_args(Gen* g, const Node* first, const List* arg_lists,
                      unsigned count)
 {
@@ -427,6 +469,9 @@ static bool gen_args(Gen* g, const Node* first, const List* arg_lists,
 /* Reads one value of type into TF@%r. READ marks input it cannot use with
  * nil (that is how readIntMaybe tells it apart), the built-in returns
  * fallback instead (Spec 4, p.8). */
+/*
+ * AI refactored and tested
+ */
 static void gen_read(Gen* g, const char* type, const char* fallback)
 {
     unsigned n = ++g->label_count;
@@ -436,16 +481,25 @@ static void gen_read(Gen* g, const char* type, const char* fallback)
     emit(g, "LABEL %%read%u_end", n);
 }
 
+/*
+ * AI refactored and tested
+ */
 static void builtin_read_line(Gen* g)
 {
     gen_read(g, "string", "string@");
 }
 
+/*
+ * AI refactored and tested
+ */
 static void builtin_read_int(Gen* g)
 {
     gen_read(g, "int", "int@0");
 }
 
+/*
+ * AI refactored and tested
+ */
 static void builtin_read_double(Gen* g)
 {
     gen_read(g, "float", "float@0x0p+0");
@@ -453,11 +507,17 @@ static void builtin_read_double(Gen* g)
 
 /* readBoolean() (BOOLTHEN, Spec 5.2, p.10): READ gives nil for everything
  * but exactly "true" and "false", EOF included, and that reads as false. */
+/*
+ * AI refactored and tested
+ */
 static void builtin_read_boolean(Gen* g)
 {
     gen_read(g, "bool", "bool@false");
 }
 
+/*
+ * AI refactored and tested
+ */
 static void builtin_str_length(Gen* g)
 {
     emit(g, "STRLEN TF@%%r TF@%%p1");
@@ -465,6 +525,9 @@ static void builtin_str_length(Gen* g)
 
 /* Range check of a built-in: evaluates "<op> a b" into TF@%bad and jumps to
  * <prefix><n>_err when the result equals expected. */
+/*
+ * AI refactored and tested
+ */
 static void jump_if(Gen* g, const char* prefix, unsigned n, const char* op,
                     const char* a, const char* b, bool expected)
 {
@@ -478,6 +541,9 @@ static void jump_if(Gen* g, const char* prefix, unsigned n, const char* op,
  * start..end-1 are appended one by one, there is no substring instruction.
  * start == end gives the empty string. The parameter TF@%p2 is the loop
  * index, nobody reads it afterwards. */
+/*
+ * AI refactored and tested
+ */
 static void builtin_sub_str(Gen* g)
 {
     unsigned n = ++g->label_count;
@@ -507,6 +573,9 @@ static void builtin_sub_str(Gen* g)
  * covers the empty string too. The bounds are checked before STRI2INT, which
  * would end the program with error 58; a bad index jumps over it and the
  * preset -1 stays. */
+/*
+ * AI refactored and tested
+ */
 static void builtin_ord(Gen* g)
 {
     unsigned n = ++g->label_count;
@@ -522,6 +591,9 @@ static void builtin_ord(Gen* g)
 
 /* chr(code) (Spec 4, p.9): a code outside 0..127 is a runtime error, and the
  * error 58 of INT2CHAR is exactly that. */
+/*
+ * AI refactored and tested
+ */
 static void builtin_chr(Gen* g)
 {
     emit(g, "INT2CHAR TF@%%r TF@%%p1");
@@ -531,6 +603,9 @@ static void builtin_chr(Gen* g)
  * toStr), String and Boolean the way IFJ26 wants, and the value () of Unit,
  * nil in the target code, is printed as "()". The argument has been
  * evaluated anyway, so its side effects happen. print itself returns (). */
+/*
+ * AI refactored and tested
+ */
 static void builtin_print(Gen* g, Type arg)
 {
     emit(g, "WRITE %s", arg == TY_UNIT ? "string@()" : "TF@%p1");
@@ -541,6 +616,9 @@ static void builtin_print(Gen* g, Type arg)
  * Double goes through FLOAT2STR (%.2f for a nonzero fraction) instead of the
  * %a of WRITE. Boolean has no conversion instruction, so "true" or "false"
  * is chosen by a jump (Spec 5.2, p.10); () of Unit is "()". */
+/*
+ * AI refactored and tested
+ */
 static void builtin_to_str(Gen* g, Type arg)
 {
     switch (arg)
@@ -572,6 +650,9 @@ static void builtin_to_str(Gen* g, Type arg)
 
 /* toInt(value) (Spec 4, p.9): FLOAT2INT cuts off the fraction exactly as
  * required. */
+/*
+ * AI refactored and tested
+ */
 static void builtin_to_int(Gen* g)
 {
     emit(g, "FLOAT2INT TF@%%r TF@%%p1");
@@ -588,6 +669,9 @@ typedef struct
     void (*typed_body)(Gen* g, Type arg);
 } Builtin;
 
+/*
+ * AI refactored and tested
+ */
 static const Builtin builtins[] = {
     {"print", 1, NULL, builtin_print},
     {"readLine", 0, builtin_read_line, NULL},
@@ -604,6 +688,9 @@ static const Builtin builtins[] = {
 
 /* Returns the first argument of a call across all its argument lists, NULL
  * for a call without arguments. */
+/*
+ * AI refactored and tested
+ */
 static const Node* first_arg(const List* arg_lists)
 {
     for (const Node* list = arg_lists->head; list != NULL; list = list->next)
@@ -620,6 +707,9 @@ static const Node* first_arg(const List* arg_lists)
  * With want_value the result is left on the data stack. False for an unknown
  * name or a wrong argument count (semantic analysis rejects both), or an
  * argument of a typed built-in without a resolved type. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_builtin(Gen* g, const Node* call, const char* name,
                         const List* arg_lists, bool want_value)
 {
@@ -670,6 +760,9 @@ static bool gen_builtin(Gen* g, const Node* call, const char* name,
 /* Handles the result of a call just made: a Unit callee leaves nothing, so a
  * caller that wants the value () pushes nil@nil itself; a caller that
  * ignores the value of any other callee pops it into GF@%tmp. */
+/*
+ * AI refactored and tested
+ */
 static void call_result(Gen* g, Type ret_type, bool want_value)
 {
     bool callee_unit = ret_type == TY_UNIT;
@@ -687,6 +780,9 @@ static void call_result(Gen* g, Type ret_type, bool want_value)
  * value on the data stack (nil@nil for a Unit function), otherwise it leaves
  * nothing. A name that is not a user function is a built-in one. False on
  * failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_call(Gen* g, const Node* call, const char* name,
                      const List* arg_lists, bool want_value)
 {
@@ -712,6 +808,9 @@ static bool gen_call(Gen* g, const Node* call, const char* name,
 }
 
 /* The name of type in IFJ26, part of the label of an extension method */
+/*
+ * AI refactored and tested
+ */
 static const char* type_name(Type type)
 {
     switch (type)
@@ -733,6 +832,9 @@ static const char* type_name(Type type)
 
 /* Returns the extension method name of the type receiver, NULL if there is
  * none (a program semantic analysis would reject). */
+/*
+ * AI refactored and tested
+ */
 static const Node* find_method(const Gen* g, Type receiver, const char* name)
 {
     for (const Node* item = g->program->program.items.head; item != NULL;
@@ -764,6 +866,9 @@ static const Node* find_method(const Gen* g, Type receiver, const char* name)
  * before the other arguments, of the function $<Type>%<name> - '%' keeps the
  * label apart from user functions, the type from methods of other types.
  * Results as in gen_call. False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_method_call(Gen* g, const Node* expr, bool want_value)
 {
     const Node* receiver = expr->member.receiver;
@@ -794,6 +899,9 @@ static bool gen_method_call(Gen* g, const Node* expr, bool want_value)
  * fraction is its own floor, which keeps -0.0. From 2^52 up in magnitude a
  * Double has no fraction at all, and FLOAT2INT would overflow int64 there, so
  * such a value is returned before the conversion. */
+/*
+ * AI refactored and tested
+ */
 static void member_floor(Gen* g)
 {
     unsigned n = ++g->label_count;
@@ -827,6 +935,9 @@ typedef struct
     void (*typed_body)(Gen* g, Type arg);
 } Member;
 
+/*
+ * AI refactored and tested
+ */
 static const Member members[] = {
     {TY_UNKNOWN, "toString", NULL, builtin_to_str},
     {TY_DOUBLE, "toInt", builtin_to_int, NULL},
@@ -836,6 +947,9 @@ static const Member members[] = {
 
 /* Returns the value member name of a receiver of type receiver, NULL if
  * there is none. */
+/*
+ * AI refactored and tested
+ */
 static const Member* find_member(Type receiver, const char* name)
 {
     for (size_t i = 0; i < sizeof members / sizeof members[0]; i++)
@@ -858,6 +972,9 @@ static const Member* find_member(Type receiver, const char* name)
  * code works in, exactly as the argument of a built-in function. With
  * want_value the result is left on the data stack. False for a member
  * semantic analysis did not resolve. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_member(Gen* g, const Node* expr, bool want_value)
 {
     const Node* receiver = expr->member.receiver;
@@ -902,6 +1019,9 @@ static bool gen_member(Gen* g, const Node* expr, bool want_value)
  * opposite comparison would turn true for NaN. The operands are parked in
  * GF@%lhs/GF@%rhs to be pushed twice; nothing in between can call a
  * function, so the globals cannot be overwritten. */
+/*
+ * AI refactored and tested
+ */
 static void gen_non_strict(Gen* g, const char* strict)
 {
     emit(g, "POPS GF@%%rhs");
@@ -916,6 +1036,9 @@ static void gen_non_strict(Gen* g, const char* strict)
 }
 
 /* True for the types IFJcode26 arithmetic works on */
+/*
+ * AI refactored and tested
+ */
 static bool is_numeric(Type type)
 {
     return type == TY_INT || type == TY_DOUBLE;
@@ -937,6 +1060,9 @@ static bool is_numeric(Type type)
  * interpreter's error 57 (Spec 6, p.18).
  *
  * @param g the generator; the quotient is left on the data stack
+ */
+/*
+ * AI refactored and tested
  */
 static void gen_int_div(Gen* g)
 {
@@ -973,6 +1099,9 @@ static void gen_int_div(Gen* g)
  * operands already have that type (see the top of the file). DIV exists only
  * for float and IDIV only for int (Spec 7.4.3, p.22). False for a type the
  * operator does not take. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_arithmetic(Gen* g, const Node* expr)
 {
     Type type = expr->type;
@@ -1007,6 +1136,9 @@ static bool gen_arithmetic(Gen* g, const Node* expr)
 /* Concatenates the two strings on the data stack. CONCAT has no stack form
  * (Spec 7.4.5, p.23), so the operands go through GF@%lhs/GF@%rhs as in
  * gen_non_strict and the result back onto the stack. */
+/*
+ * AI refactored and tested
+ */
 static void gen_concat(Gen* g)
 {
     emit(g, "POPS GF@%%rhs");
@@ -1019,6 +1151,9 @@ static void gen_concat(Gen* g)
  * (Spec 4, p.9): FLOAT2STRS for Double (%.2f for a nonzero fraction), a
  * jump for Boolean, "()" for the nil of Unit. False for a type without a
  * text. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_to_text(Gen* g, Type type)
 {
     switch (type)
@@ -1057,6 +1192,9 @@ static bool gen_to_text(Gen* g, Type type)
  * the text so far, which waits on the data stack - a part that calls a
  * function cannot overwrite it there. No part at all is the empty string.
  * False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_interp(Gen* g, const Node* expr)
 {
     const Node* part = expr->interp.parts.head;
@@ -1087,6 +1225,9 @@ static bool gen_interp(Gen* g, const Node* expr)
  * negation, and unlike 0 - x it keeps the sign of -(0.0). ! of a Boolean is
  * NOTS (BOOLTHEN, Spec 5.2, p.10). False for another operator or a type the
  * operator does not take. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_unary(Gen* g, const Node* expr)
 {
     token_type_t op = expr->unary_op.op;
@@ -1123,6 +1264,9 @@ static bool gen_unary(Gen* g, const Node* expr)
  *     LABEL %and<n>_end
  * Each operator takes a number from the counter of if and while. False on
  * failure or for operands semantic analysis did not resolve to Boolean. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_logical(Gen* g, const Node* expr)
 {
     const Node* lhs = expr->bin_op.lhs;
@@ -1158,6 +1302,9 @@ static bool gen_logical(Gen* g, const Node* expr)
  * produce bool and work on int, float, string and bool alike (Spec 7.4.3,
  * p.22), so they need no type. && and || skip the right operand when they
  * can, see gen_logical. False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_binary(Gen* g, const Node* expr)
 {
     if (expr->bin_op.op == TOKEN_AND || expr->bin_op.op == TOKEN_OR)
@@ -1207,11 +1354,17 @@ static bool gen_binary(Gen* g, const Node* expr)
     }
 }
 
+/*
+ * AI refactored and tested
+ */
 static bool gen_if_value(Gen* g, const Node* cond, const Node* then_body,
                          const Node* else_body);
 
 /* Generates an expression and leaves its value on the data stack. False on
  * failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_expr(Gen* g, const Node* expr)
 {
     if (is_term(expr))
@@ -1255,6 +1408,9 @@ static bool gen_expr(Gen* g, const Node* expr)
 
 /* Generates an expression whose value is not used: a term has no side
  * effect and produces no code. False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_discard(Gen* g, const Node* expr)
 {
     if (is_term(expr))
@@ -1280,6 +1436,9 @@ static bool gen_discard(Gen* g, const Node* expr)
 /* Generates a value that becomes the result of the current function: left
  * on the data stack, or discarded when the function returns Unit. False on
  * failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_result(Gen* g, const Node* expr)
 {
     return g->returns_unit ? gen_discard(g, expr) : gen_expr(g, expr);
@@ -1287,6 +1446,9 @@ static bool gen_result(Gen* g, const Node* expr)
 
 /* Stores the value of expr into variable b: a term with one MOVE, anything
  * else through the data stack. False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_store(Gen* g, const Binding* b, const Node* expr)
 {
     if (is_term(expr))
@@ -1312,6 +1474,9 @@ static bool gen_store(Gen* g, const Binding* b, const Node* expr)
  * function evaluates and drops it, rule 4), then the frame goes back and
  * control returns. A bare return is allowed only in a Unit function. False
  * on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_return(Gen* g, const Node* stmt)
 {
     const Node* value = stmt->return_stmt.value;
@@ -1328,11 +1493,20 @@ static bool gen_return(Gen* g, const Node* stmt)
     return true;
 }
 
+/*
+ * AI refactored and tested
+ */
 static bool gen_stmt(Gen* g, const Node* stmt);
+/*
+ * AI refactored and tested
+ */
 static bool gen_block(Gen* g, const Node* block);
 
 /* Generates the body of a branch: an indented block, or a single statement
  * or expression (one-line bodies of CONTROL). False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_branch(Gen* g, const Node* body)
 {
     return body->kind == N_BLOCK ? gen_block(g, body) : gen_stmt(g, body);
@@ -1341,6 +1515,9 @@ static bool gen_branch(Gen* g, const Node* body)
 /* Generates an if statement, layout at the top of the file. The else branch
  * is optional (BOOLTHEN). Each branch is a scope of its own (Spec 2.4,
  * p.7). False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_if(Gen* g, const Node* stmt)
 {
     unsigned n = ++g->label_count;
@@ -1371,6 +1548,9 @@ static bool gen_if(Gen* g, const Node* stmt)
 
 /* Generates a while loop, layout at the top of the file. The body is a scope
  * of its own (Spec 2.5, p.7). False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_while(Gen* g, const Node* stmt)
 {
     unsigned n = ++g->label_count;
@@ -1393,12 +1573,18 @@ static bool gen_while(Gen* g, const Node* stmt)
 /* The hidden variables of a for loop whose control variable has number id:
  * the bound and the step, evaluated once before the first iteration. '%'
  * keeps them apart from user names, see the top of the file. */
+/*
+ * AI refactored and tested
+ */
 static Binding for_bound(unsigned id)
 {
     Binding b = {"%to", id, false};
     return b;
 }
 
+/*
+ * AI refactored and tested
+ */
 static Binding for_step(unsigned id)
 {
     Binding b = {"%step", id, false};
@@ -1408,6 +1594,9 @@ static Binding for_step(unsigned id)
 /* Jumps to %for<n>_end when control variable i has passed the bound: for an
  * ascending range i > to (i >= to for until), for a descending one i < to
  * (i <= to for until). */
+/*
+ * AI refactored and tested
+ */
 static void gen_for_exit(Gen* g, unsigned n, const Binding* i,
                          const Binding* to, bool until, bool down)
 {
@@ -1449,6 +1638,9 @@ static void gen_for_exit(Gen* g, unsigned n, const Binding* i,
  * `for i <- i to 10` reads the outer i. The control variable is a local of
  * its own, visible in the guards and the body only; nothing else can write
  * it (error 7), so it doubles as the counter. False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_for(Gen* g, const Node* stmt)
 {
     unsigned n = ++g->label_count;
@@ -1542,6 +1734,9 @@ static bool gen_for(Gen* g, const Node* stmt)
 
 /* Generates the statements of a block in a scope of their own. False on
  * failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_block(Gen* g, const Node* block)
 {
     size_t outer = g->binding_count;
@@ -1557,6 +1752,9 @@ static bool gen_block(Gen* g, const Node* block)
     return true;
 }
 
+/*
+ * AI refactored and tested
+ */
 static bool gen_value_body(Gen* g, const Node* body);
 
 /* Generates the last statement of a body whose value is used and leaves the
@@ -1564,6 +1762,9 @@ static bool gen_value_body(Gen* g, const Node* body);
  * taken. A return leaves the function, so it needs no value; neither does
  * any other statement, which semantic analysis accepts only in a branch that
  * never completes. False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_value_stmt(Gen* g, const Node* stmt)
 {
     switch (stmt->kind)
@@ -1585,6 +1786,9 @@ static bool gen_value_stmt(Gen* g, const Node* stmt)
 /* Generates a body whose value is used: a one-line body, or a block whose
  * statements run in a scope of their own and whose last statement gives the
  * value (Spec 2.3 rule 2). False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_value_body(Gen* g, const Node* body)
 {
     if (body->kind != N_BLOCK)
@@ -1616,6 +1820,9 @@ static bool gen_value_body(Gen* g, const Node* body)
  * branches already have the same type, semantic analysis converted an Int
  * branch of a Double if. False on failure, or without else, which semantic
  * analysis rejects. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_if_value(Gen* g, const Node* cond, const Node* then_body,
                          const Node* else_body)
 {
@@ -1645,6 +1852,9 @@ static bool gen_if_value(Gen* g, const Node* cond, const Node* then_body,
 }
 
 /* Generates one statement of a function body. False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_stmt(Gen* g, const Node* stmt)
 {
     switch (stmt->kind)
@@ -1679,9 +1889,15 @@ static bool gen_stmt(Gen* g, const Node* stmt)
     }
 }
 
+/*
+ * AI refactored and tested
+ */
 static void declare_locals(Gen* g, const Node* node);
 
 /* declare_locals for every argument of every argument list */
+/*
+ * AI refactored and tested
+ */
 static void declare_in_args(Gen* g, const List* arg_lists)
 {
     for (const Node* list = arg_lists->head; list != NULL; list = list->next)
@@ -1701,6 +1917,9 @@ static void declare_in_args(Gen* g, const List* arg_lists)
  * initializer, operands left to right, condition before branches. A node
  * kind that gains a nested block in the generator needs the same recursion
  * here. */
+/*
+ * AI refactored and tested
+ */
 static void declare_locals(Gen* g, const Node* node)
 {
     if (node == NULL)
@@ -1798,6 +2017,9 @@ static void declare_locals(Gen* g, const Node* node)
  * block whose last statement, if it is an expression or a call, gives the
  * result (Spec 2.3 rule 2). Any other last statement leaves () or has
  * returned already. False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_body(Gen* g, const Node* body)
 {
     if (body == NULL)
@@ -1845,6 +2067,9 @@ static bool gen_body(Gen* g, const Node* body)
 /* Makes the parameters visible as LF@%p1, LF@%p2, ... in the order of all
  * the parameter lists; the receiver of an extension method, unless NULL,
  * comes first. False if allocation fails. */
+/*
+ * AI refactored and tested
+ */
 static bool bind_params(Gen* g, const Node* receiver, const List* param_lists)
 {
     unsigned n = 0;
@@ -1874,6 +2099,9 @@ static bool bind_params(Gen* g, const Node* receiver, const List* param_lists)
 /* Generates the code of a function or an extension method that follows its
  * label. The caller prepares TF with CREATEFRAME before CALL; the code turns
  * it into its LF and gives it back on return. False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_routine(Gen* g, const Node* receiver, const List* param_lists,
                         Type ret_type, const Node* body)
 {
@@ -1898,6 +2126,9 @@ static bool gen_routine(Gen* g, const Node* receiver, const List* param_lists,
 }
 
 /* Generates one function definition. False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_function(Gen* g, const Node* func)
 {
     emit(g, "LABEL $%s", func->func_def.name);
@@ -1908,6 +2139,9 @@ static bool gen_function(Gen* g, const Node* func)
 /* Generates the methods of an extension block (EXTKW, Spec 5.9, p.16): each
  * one is a function $<Type>%<name> whose receiver is its first parameter,
  * see gen_method_call. False on failure. */
+/*
+ * AI refactored and tested
+ */
 static bool gen_extension(Gen* g, const Node* ext)
 {
     const Node* receiver = ext->ext_block.receiver;
@@ -1931,6 +2165,9 @@ static bool gen_extension(Gen* g, const Node* ext)
 
 /* Returns the single function marked @main, NULL (with a message) if there is
  * none or more than one - semantic analysis rejects both (Spec 2, p.4). */
+/*
+ * AI refactored and tested
+ */
 static const Node* find_main(const Node* program)
 {
     const Node* main_func = NULL;

@@ -205,6 +205,11 @@ TEST_F(ScanIdentifierTest, AcceptsUnderscoreFollowedByIdentifierCharacters) {
 
 // Spec §1.1, p.2: "Samotné podtržítko není identifikátor." It is still a
 // valid lexeme, so using it is up to the parser (error 2, #187).
+/*
+ * AI refactor:
+ *   prompt: issue #187, "Lex a lone underscore as a token so its use is a
+ *   syntax error"
+ */
 TEST_F(ScanIdentifierTest, ABareUnderscoreIsATokenOfItsOwn) {
     for (const char *input : {"_", "_ x", "_)", "_\n"}) {
         Open(input);
