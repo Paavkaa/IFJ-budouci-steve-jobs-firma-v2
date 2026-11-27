@@ -616,6 +616,13 @@ static Node* parse_atom(Parser* p)
 Parses one operand: an atom followed by any postfix chain of '.member' and
 '(...)' argument groups ('x.length', 'x.plus(12)', 'x.foo()(1)').
 */
+
+/*
+* AI refactor:
+*   prompt: "Move postfix '.member' and chained '(...)' call parsing
+*   into parse_members so both atoms and parenthesized expressions
+*   can share it."
+ */
 static Node* parse_members(Parser* p, Node* expr)
 {
     while (p->code == 0 && parser_peek(p, 0).type == TOKEN_DOT)
@@ -835,6 +842,12 @@ Precedence syntactic analysis of one expression (Zadani 2.2, p.4). The stack
 starts with $, the table decides shift/reduce against the current token, and a
 '>' reduces the handle above the topmost mark. The expression is accepted when
 the stack holds $ and exactly one E and the next token belongs to the caller.
+*/
+
+/*
+* AI review:
+*   prompt: "Check postfix '.member' chains after ')' like
+*   (a + b).toString so only the parenthesized handle reduces."
 */
 Node* parser_parse_expr(Parser* p, ExprContext ctx)
 {

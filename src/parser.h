@@ -22,6 +22,13 @@ Autori: xpytlia00 - Adam Pytlik
 
 /* Parser state: error code, normalized-token lookahead window and the
    indentation bookkeeping the grammar guards need */
+
+/*
+ * AI review:
+ *    prompt: "Review this parser state, is a four-token lookahead enough,
+ *    do the EOF newline flags cover every line ending, and is the indentation
+ *    tracking for blocks closed by several DEDENTs?"
+ */
 typedef struct
 {
     int code; /* 0 = ok, 1 = lexical, 2 = syntax, 99 = internal */
