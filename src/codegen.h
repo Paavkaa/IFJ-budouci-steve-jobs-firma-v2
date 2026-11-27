@@ -23,6 +23,7 @@ function has is_main set. Nothing but the generated code is written to out.
 Returns CODEGEN_OK, or CODEGEN_ERR_INTERNAL when writing or allocation fails,
 the AST breaks the contract above or contains a construct the generator does
 not support yet; the output is incomplete then and a message goes to stderr.
+*/
 /*
  * AI refactored and tested
  */
