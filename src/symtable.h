@@ -15,6 +15,14 @@ Symbol table: the only interface semantic analysis uses for names. Every
 scope is one table from hashtable.h (#16); the rest of the compiler never
 calls the hash table directly.
 
+Only semantic analysis fills the table (#40), the parser just builds the AST
+and never touches it. The first pass inserts every function, because a call
+may come before the definition (Spec 2.3). The second pass pushes a scope for
+every function body, including the "= expr" form, and defines the parameters
+there (is_var false); every branch and loop body gets its own scope too,
+popped on the way out. On an error semantic analysis just frees the stack and
+the function table, scope_stack_free also frees the scopes still open.
+
 Names are not copied, they must outlive the table (AST names live in the
 arena until ast_release_all). The function signatures are a contract, the
 records may still get new fields.
@@ -31,9 +39,8 @@ typedef enum
 typedef struct
 {
     const char* name;
-    Type type;        /* TY_UNKNOWN until inferred from the initializer */
-    bool is_var;      /* var; val and formal parameters cannot be written */
-    bool initialized; /* false while its own initializer is checked */
+    Type type;   /* already inferred, the record is defined only once it is */
+    bool is_var; /* var; val and formal parameters cannot be written */
 } SymVar;
 
 typedef struct ScopeStack ScopeStack;
@@ -59,8 +66,15 @@ SymtableResult scope_stack_define(ScopeStack* stack, SymVar var);
 
 /*
 Finds name from the innermost scope outwards (Spec 2.2). Returns the stored
-record, which semantic analysis may update (type, initialized), valid until
-its scope is popped; NULL if the name is not visible (error 3).
+record, valid until its scope is popped; NULL if the name is not visible
+(error 3).
+
+A variable is visible from its definition to the end of the block, not in the
+whole block (Spec 2.2, p.5), so the semantic analysis defines it only after
+its own initializer has been checked. That is what makes `val x = x` find the
+outer x if there is one and fail with error 3 if there is not - the record
+being defined simply is not in the table yet, and no record ever needs a flag
+saying it is half-finished (#43).
 */
 SymVar* scope_stack_lookup(const ScopeStack* stack, const char* name);
 
@@ -80,6 +94,24 @@ typedef struct
     bool is_main;
     bool is_method; /* extension method, called only on its receiver */
     Type receiver;  /* receiver type of a method */
+
+    /* The second pass reaches a body through this record, not only through
+     * the program in source order: a call needs the return type of a
+     * function whose body may not have been checked yet (#42). The whole
+     * definition is kept, not just its body, because the analysis writes
+     * into it - a one line body can be replaced by a conversion (#49). */
+    Node* def;        /* N_FUNC_DEF or N_EXT_METHOD, never NULL after pass 1 */
+    const Node* recv; /* N_PARAM of the receiver, methods only */
+    bool resolving;   /* its return type is being inferred, again means a
+                       * call cycle with no annotation (error 6) */
+    bool checked;     /* its body has been checked, once is enough */
+
+    /* Tarjan's search for the strongly connected components of the call
+     * graph: a function in a call cycle needs a return type annotation
+     * (Spec 2.3, p.6, #170). Zero from the first pass means unvisited. */
+    int scc_index; /**< order of the visit, from 1; 0 means unvisited */
+    int scc_low;   /**< lowest scc_index reachable from here */
+    bool on_stack; /**< still on the stack of the search */
 } SymFunc;
 
 typedef struct FuncTable FuncTable;

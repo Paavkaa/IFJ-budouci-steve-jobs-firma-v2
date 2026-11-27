@@ -68,7 +68,8 @@ typedef enum
     /**
      * @brief Boolean literals.
      *
-     * BOOLTHEN only; add to the keyword lookup with the extension
+     * BOOLTHEN (Spec 5.2, p.10); exact lowercase "true"/"false" from the
+     * keyword lookup, no payload - "True", "trueValue" stay TOKEN_ID (#145)
      */
     TOKEN_TRUE_LIT,
     TOKEN_FALSE_LIT, /**< as TOKEN_TRUE_LIT */
@@ -119,7 +120,7 @@ typedef enum
     TOKEN_NEQ,
     // 6. priority: logical AND, OR
     TOKEN_AND, /**< BOOLTHEN only */
-    TOKEN_OR, /**< BOOLTHEN only */
+    TOKEN_OR,  /**< BOOLTHEN only */
 
     /* assignment */
     TOKEN_ASSIGN, /**< "=", not an expression operator */
@@ -129,9 +130,13 @@ typedef enum
     TOKEN_RPAR,
     TOKEN_COLON,
     TOKEN_COMMA,
-    TOKEN_SEMICOLON, /**< statement separator */
-    TOKEN_DOT,       /**< punctuation only; "1.5" is one literal */
+    TOKEN_SEMICOLON,  /**< statement separator */
+    TOKEN_DOT,        /**< punctuation only; "1.5" is one literal */
     TOKEN_LEFT_ARROW, /**< CONTROL only */
+    /** a lone '_' (Spec 1.1, p.2): not an identifier but reserved for the
+     * extensions, so no payload and no rule of the parser takes it (#187);
+     * "_x" and "__" stay TOKEN_ID */
+    TOKEN_UNDERSCORE,
 
     /* annotation */
     /**
@@ -141,6 +146,16 @@ typedef enum
      * it ("@mains" -> error 1)
      */
     TOKEN_AT_MAIN,
+
+    /* interpolated strings (INTERPOLATEDS, Spec 5.6, p.13, #146), no payload:
+     *   INTERP_BEGIN (TEXT | $id | EXPR_BEGIN expr EXPR_END)* INTERP_END
+     * TEXT is TOKEN_STRING_LIT, already decoded ("$$" -> '$'), never empty;
+     * $id is TOKEN_ID at the position of the name; expr is ordinary tokens.
+     * beware: nested strings and interpolations may occur inside expr */
+    TOKEN_INTERP_BEGIN,      /* s" or s""" */
+    TOKEN_INTERP_EXPR_BEGIN, /* ${ */
+    TOKEN_INTERP_EXPR_END,   /* } */
+    TOKEN_INTERP_END,        /* " or """ */
 
     /* structural tokens */
     /**
@@ -229,6 +244,9 @@ static const struct
     {"List", TOKEN_LIST},
     {"match", TOKEN_MATCH},
     {"type", TOKEN_TYPE},
+    /* not keywords but literals (BOOLTHEN), spelled like words all the same */
+    {"true", TOKEN_TRUE_LIT},
+    {"false", TOKEN_FALSE_LIT},
 };
 
 /**
@@ -242,28 +260,15 @@ static const struct
     const char* lexeme;
     token_type_t type;
 } operators[] = {
-    {"==", TOKEN_EQ},
-    {"!=", TOKEN_NEQ},
-    {"<=", TOKEN_LEQ},
-    {">=", TOKEN_GEQ},
-    {"&&", TOKEN_AND},
-    {"||", TOKEN_OR},
+    {"==", TOKEN_EQ},         {"!=", TOKEN_NEQ},   {"<=", TOKEN_LEQ},
+    {">=", TOKEN_GEQ},        {"&&", TOKEN_AND},   {"||", TOKEN_OR},
     {"<-", TOKEN_LEFT_ARROW},
 
-    {"!", TOKEN_NOT},
-    {"*", TOKEN_MUL},
-    {"/", TOKEN_DIV},
-    {"+", TOKEN_PLUS},
-    {"-", TOKEN_MINUS},
-    {"<", TOKEN_LT},
-    {">", TOKEN_GT},
-    {"=", TOKEN_ASSIGN},
-    {"(", TOKEN_LPAR},
-    {")", TOKEN_RPAR},
-    {":", TOKEN_COLON},
-    {",", TOKEN_COMMA},
-    {";", TOKEN_SEMICOLON},
-    {".", TOKEN_DOT},
+    {"!", TOKEN_NOT},         {"*", TOKEN_MUL},    {"/", TOKEN_DIV},
+    {"+", TOKEN_PLUS},        {"-", TOKEN_MINUS},  {"<", TOKEN_LT},
+    {">", TOKEN_GT},          {"=", TOKEN_ASSIGN}, {"(", TOKEN_LPAR},
+    {")", TOKEN_RPAR},        {":", TOKEN_COLON},  {",", TOKEN_COMMA},
+    {";", TOKEN_SEMICOLON},   {".", TOKEN_DOT},
 };
 
 /**
@@ -323,4 +328,4 @@ typedef struct
  */
 lexer_status_t lexer_status(void);
 
-#endif //IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_LEXER_H
+#endif // IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_LEXER_H

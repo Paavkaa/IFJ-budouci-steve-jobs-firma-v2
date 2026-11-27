@@ -1,7 +1,7 @@
 #ifndef IFJ_LEXER_INTERNAL_H
 #define IFJ_LEXER_INTERNAL_H
-#include <stdio.h>
 #include <stdbool.h>
+#include <stdio.h>
 
 #include "lexer.h"
 
@@ -20,11 +20,29 @@
  */
 typedef enum
 {
-    LEXER_NO_ERROR,  /**< nothing has gone wrong so far */
-    LEXER_READ_ERROR, /**< getc failed on the input stream */
+    LEXER_NO_ERROR,    /**< nothing has gone wrong so far */
+    LEXER_READ_ERROR,  /**< getc failed on the input stream */
     LEXER_ALLOC_ERROR, /**< the scan buffer could not be (re)allocated */
-    LEXER_LEX_ERROR /**< the input is not valid IFJ26 */
+    LEXER_LEX_ERROR    /**< the input is not valid IFJ26 */
 } lexer_error_t;
+
+/** @brief Open interpolated strings nested in each other's ${...}; more is
+ *         error 99 */
+#define LEXER_INTERP_MAX 32
+
+/**
+ * @brief One open interpolated string (INTERPOLATEDS, Spec 5.6, p.13, #146).
+ */
+typedef struct
+{
+    bool multiline; /**< s"""...""": raw text, LF allowed, closed by """ */
+    bool in_expr;   /**< inside ${...}: ordinary tokens until the closing '}' */
+    bool expr_tokens; /**< a token was produced in this ${...}; "${}" is error 1
+                       */
+    /** lexer paren_depth inside this ${...}, including the level the '${'
+     * itself opened; ')' or '}' at another depth is unbalanced */
+    size_t paren_depth;
+} lexer_interp_t;
 
 /**
  * @brief The whole state of one lexer.
@@ -37,13 +55,13 @@ typedef enum
  */
 typedef struct
 {
-    FILE* file; /**< attached stream, owned by the caller */
-    char* buf;  /**< scan buffer: bytes read since the last commit */
-    size_t cap; /**< bytes allocated for buf */
-    size_t len; /**< bytes held in buf */
-    size_t pos; /**< bytes of buf the scanner has consumed */
-    int line;   /**< line of buf[0], starts at 1 */
-    int col;    /**< column of buf[0], starts at 1 */
+    FILE* file;          /**< attached stream, owned by the caller */
+    char* buf;           /**< scan buffer: bytes read since the last commit */
+    size_t cap;          /**< bytes allocated for buf */
+    size_t len;          /**< bytes held in buf */
+    size_t pos;          /**< bytes of buf the scanner has consumed */
+    int line;            /**< line of buf[0], starts at 1 */
+    int col;             /**< column of buf[0], starts at 1 */
     lexer_error_t error; /**< sticky; lexer_next_token refuses to read on it */
 
     /**
@@ -71,13 +89,21 @@ typedef struct
      *                   levels but next_token returns one token per call
      *   line_start    - a logical line has begun and its indentation has
      *                   not been compared against the stack yet
-     * A deeper line past the 64 entries of indent_stack gets no INDENT.
      */
     int line_indent; /**< spaces measured before this line's first token */
-    int indent_stack[64];
+    int indent_stack[1024]; /**< the Spec sets no limit, so a generous one */
     size_t indent_depth;
     int pending_dedent;
     bool line_start;
+    /**
+     * Interpolated strings (#146). The innermost open one decides how the
+     * input is read: its text goes through lexer_scan_interp_text, its
+     * ${...} through the ordinary scanners.
+     *   interp       - open interpolated strings, innermost last
+     *   interp_depth - entries in use
+     */
+    lexer_interp_t interp[LEXER_INTERP_MAX];
+    size_t interp_depth;
 } lexer_t;
 
 /**
@@ -85,10 +111,10 @@ typedef struct
  */
 typedef enum
 {
-    LEXER_SKIP_NONE,    /**< nothing skipped: scan a token now */
-    LEXER_SKIP_SPACE,   /**< input eaten, nothing to emit, keep going */
+    LEXER_SKIP_NONE,     /**< nothing skipped: scan a token now */
+    LEXER_SKIP_SPACE,    /**< input eaten, nothing to emit, keep going */
     LEXER_SKIP_LINE_END, /**< logical line ended: emit TOKEN_NEWLINE */
-    LEXER_SKIP_ERROR /**< lexer->error is set: stop */
+    LEXER_SKIP_ERROR     /**< lexer->error is set: stop */
 } lexer_skip_t;
 
 /**
@@ -249,6 +275,20 @@ int lexer_escape_value(int c);
 void lexer_scan_string(lexer_t* lexer, token_t* token);
 
 /**
+ * @brief s" or s""" at the current position: TOKEN_INTERP_BEGIN, opens a
+ *        frame.
+ */
+void lexer_scan_interp_begin(lexer_t* lexer, token_t* token);
+
+/**
+ * @brief Next token of the text of the innermost interpolated string.
+ *
+ * A chunk of text (TOKEN_STRING_LIT, decoded, "$$" as '$'), $id (TOKEN_ID),
+ * '${' (TOKEN_INTERP_EXPR_BEGIN) or the closing quotes (TOKEN_INTERP_END).
+ */
+void lexer_scan_interp_text(lexer_t* lexer, token_t* token);
+
+/**
  * @brief Scans an operator, a delimiter or the \@main annotation.
  *
  * '@' goes to the annotation scanner; otherwise the operators[] table is
@@ -305,4 +345,4 @@ void lexer_note_token(lexer_t* lexer, const token_t* token);
  *                             number is still unverified against the spec)
  */
 lexer_skip_t lexer_skip_line_end(lexer_t* lexer);
-#endif //IFJ_LEXER_INTERNAL_H
+#endif // IFJ_LEXER_INTERNAL_H

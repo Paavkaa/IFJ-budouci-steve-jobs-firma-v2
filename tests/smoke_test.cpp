@@ -4,6 +4,7 @@
 //   TEST(ModuleName, Behavior) { EXPECT_EQ(fn(x), y); }
 #include <gtest/gtest.h>
 
-TEST(Smoke, GoogleTestIsWired) {
+TEST(Smoke, GoogleTestIsWired)
+{
     EXPECT_EQ(1 + 1, 2);
 }

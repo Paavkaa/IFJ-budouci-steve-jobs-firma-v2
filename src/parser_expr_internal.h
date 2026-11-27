@@ -1,13 +1,13 @@
 /*
 Implementace prekladace imperativniho jazyka IFJ26
 Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
-Autori: Vojtech Tmej xtmejvo00
+Autori: Vojtech Tmej xtmejvo00, xpytlia00 - Adam Pytlik
 */
 
 #ifndef IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_INTERNAL_H
 #define IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_INTERNAL_H
-#include <stddef.h>
 #include "ast.h"
+#include <stddef.h>
 
 /**
  * @file
@@ -36,25 +36,36 @@ typedef enum
 /**
  * @brief Terminaly precedencni tabulky.
  *
- * Poradi hodnot neni nahodile: je to soucasne poradi radku i sloupcu tabulky
- * prec_table v parser_expr.c i tabulky v docs/precedencni_tabulka.md. Menit
- * se muze jen ve vsech trech mistech najednou.
+ * Poradi hodnot neni nahodile: je to poradi radku i sloupcu tymove
+ * precedencni tabulky (docs/precedencni_tabulka.md). SYM_NOT, SYM_AND a
+ * SYM_OR jsou operatory rozsireni BOOLTHEN, v tabulce stoji na miste, ktere
+ * publikovana tabulka dava kazdemu jinemu operatoru jejich priority.
  *
  * SYM_ID je jeden terminal pro vsechny druhy operandu, SYM_DOLLAR znaci
  * konec vyrazu, ktery na vstupu zadny token nema.
  *
- * **beware:** SYM_UPLUS v tabulce je, ale map() ho nikdy nevrati -
- * Specifikace 4 (pozn. 2, s. 8) unarni plus nepodporuje, protoze
- * docs/pravidla_redukce.md k nemu nemaji zadne pravidlo.
+ * **beware:** SYM_UPLUS ma v tabulce radek i sloupec, ale zadne pravidlo
+ * redukce - unarni plus je nepovinny, takze '+u E' konci v reduce() chybou 2.
  */
 typedef enum
 {
-    SYM_UPLUS, SYM_UMINUS,
-    SYM_MUL, SYM_DIV,
-    SYM_PLUS, SYM_MINUS,
-    SYM_LT, SYM_LEQ, SYM_GT, SYM_GEQ,
-    SYM_EQ, SYM_NEQ,
-    SYM_LPAR, SYM_RPAR,
+    SYM_UPLUS,
+    SYM_UMINUS,
+    SYM_NOT,
+    SYM_MUL,
+    SYM_DIV,
+    SYM_PLUS,
+    SYM_MINUS,
+    SYM_LT,
+    SYM_LEQ,
+    SYM_GT,
+    SYM_GEQ,
+    SYM_EQ,
+    SYM_NEQ,
+    SYM_AND,
+    SYM_OR,
+    SYM_LPAR,
+    SYM_RPAR,
     SYM_ID,
     SYM_DOLLAR,
     SYM_COUNT /**< za poslednim terminalem, udava pocet terminalu */
@@ -65,17 +76,18 @@ typedef enum
  *
  * Jaky vyznam ma ktery udaj, urcuje kind; zbytek polozky je vyplneny nahodne.
  *
- * **beware:** u IT_TERM nese token odkaz na retezec, ktery alokoval lexer
- * (TOKEN_ID, TOKEN_STRING_LIT). Od posunu ho vlastni zasobnik a uvolnuje ho
- * free_token(), takze dvakrat zkopirovana polozka znamena dvakrat uvolneny
- * retezec.
+ * Operand se posouva jako IT_TERM se SYM_ID, ktery nese hotovy podstrom v
+ * node; ostatni terminaly nesou token operatoru nebo zavorky.
+ *
+ * **beware:** token na zasobniku vlastni zasobnik a uvolnuje ho free_token(),
+ * takze dvakrat zkopirovana polozka znamena dvakrat uvolneny retezec.
  */
 typedef struct
 {
     item_kind_t kind; /**< jaky je to druh polozky */
     sym_t sym;        /**< terminal, jen u IT_TERM */
     token_t token;    /**< token za terminal, jen u IT_TERM */
-    Node *node;       /**< podstrom E, jen u IT_NONTERM */
+    Node* node;       /**< podstrom E u IT_NONTERM, operand u SYM_ID */
 } item_t;
 
 /**
@@ -85,7 +97,7 @@ typedef struct
  */
 typedef struct
 {
-    item_t *items; /**< alokovane pole, vlastnictvi zasobniku */
+    item_t* items; /**< alokovane pole, vlastnictvi zasobniku */
     size_t cap;    /**< pocet mist, kam se polozka vejde */
     size_t len;    /**< pocet polozek, ktere v poli stoji */
 } stack_t;
@@ -106,13 +118,13 @@ typedef struct
  * @brief Jedno pravidlo gramatiky, jak ho match_rule() prochazi symbol po
  *        symbolu.
  *
- * @see docs/pravidla_redukce.md - cislovani pravidel 1 az 13
+ * @see docs/pravidla_redukce.md - cislovani pravidel 1 az 17
  */
 typedef struct
 {
-    int number;    /**< cislo pravidla 1 az 13, urcuje, jake AST se postavi */
+    int number;    /**< cislo pravidla 1 az 17, urcuje, jake AST se postavi */
     size_t len;    /**< pocet platnych polu rhs, 1 az 3 */
     rsym_t rhs[3]; /**< prava strana, nejdelsi pravidlo ma tri symboly */
 } rule_t;
 
-#endif //IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_INTERNAL_H
+#endif // IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_INTERNAL_H

@@ -1,7 +1,6 @@
 1: <prog> -> <prolog> <after_prolog>
 
 2: <prolog> -> TOKEN_IMPORT TOKEN_ID TOKEN_DOT TOKEN_MUL
-# Rule 2 checks whether TOKEN_ID is "ifj26", error 2 otherwise
 
 3: <after_prolog> -> TOKEN_NEWLINE <top_level> TOKEN_EOF
 4: <after_prolog> -> TOKEN_EOF
@@ -38,7 +37,6 @@
 
 24: <comma_rest> -> <param> <param_rest>
 25: <comma_rest> -> ε
-# A trailing comma is only legal if comma.line < rpar.line, error 2 otherwise
 
 26: <opt_return_type> -> TOKEN_COLON <type>
 27: <opt_return_type> -> ε
@@ -53,8 +51,6 @@
 
 34: <body_rest> -> <expr> TOKEN_NEWLINE
 35: <body_rest> -> TOKEN_NEWLINE <block>
-# At EOF, synthesize NEWLINE for an unterminated logical line before pending DEDENT/EOF
-# Don't duplicate an existing NEWLINE
 
 36: <block> -> TOKEN_INDENT <stmt_list> TOKEN_DEDENT
 
@@ -67,16 +63,11 @@
 42: <stmt> -> <if_stmt>
 43: <stmt> -> <while_stmt>
 44: <stmt> -> <for_stmt>
-# A logical line must not begin with an operator
-# ID followed by ASSIGN selects rule 39, otherwise 40
-# IF uses the shared structural if parser
 
 45: <stmt_end> -> TOKEN_NEWLINE <after_nl>
 46: <stmt_end> -> TOKEN_SEMICOLON <after_semi>
 47: <stmt_end> -> <stmt_list>
 48: <stmt_end> -> ε
-# Rule 47 is allowed only when the preceding construct consumed its closing DEDENT
-# Direct continuation without that terminator is error 2
 
 49: <after_nl> -> <stmt_list>
 50: <after_nl> -> ε
@@ -105,10 +96,6 @@
 
 65: <else_next> -> <branch_body>
 66: <else_next> -> <if_stmt>
-# Bind ELSE or NEWLINE ELSE to the nearest unfinished IF
-# For NEWLINE, only consume it if ELSE follows, otherwise rule 63
-# After ELSE, IF selects rule 66
-# A line-leading ELSE must have the same logical-line indentation as its IF
 
 67: <while_stmt> -> TOKEN_WHILE <expr> TOKEN_DO <branch_body>
 
@@ -116,8 +103,6 @@
 
 69: <return_rest> -> <expr>
 70: <return_rest> -> ε
-# Empty return is selected on NEWLINE, SEMICOLON, DEDENT or ELSE, consume none of them
-# Bare return is Unit-only (semantic check)
 
 71: <branch_body> -> <inline_stmt>
 72: <branch_body> -> TOKEN_NEWLINE <block>
@@ -128,8 +113,6 @@
 76: <inline_stmt> -> <while_stmt>
 77: <inline_stmt> -> <for_stmt>
 78: <inline_stmt> -> <expr>
-# Inline-body separators belong to the enclosing statement/if
-# ID dispatch and nearest-else binding are the same as for <stmt>
 
 79: <for_stmt> -> TOKEN_FOR <for_head> TOKEN_DO <branch_body>
 
@@ -142,8 +125,6 @@
 
 84: <opt_step> -> TOKEN_ID <expr>
 85: <opt_step> -> ε
-# <range_op> text must be "to" or "until"
-# "by" is legal only after "to", error 2 otherwise
 
 86: <inline_guards> -> <guard> <inline_guards>
 87: <inline_guards> -> ε

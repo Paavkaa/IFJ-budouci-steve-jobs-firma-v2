@@ -1,78 +1,90 @@
 /*
 Implementace prekladace imperativniho jazyka IFJ26
 Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
-Autori: Vojtech Tmej xtmejvo00
+Autori: Vojtech Tmej xtmejvo00, xpytlia00 - Adam Pytlik
 */
 
 #ifndef IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
 #define IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
 #include "ast.h"
+#include "lexer.h"
+#include "parser.h"
 
 /**
  * @file
  * @brief Verejny kontrakt precedencni analyzy jednoho vyrazu.
  *
- * Modul prelozi jeden vyraz z vystupu lexeru na AST. Je posunovo-redukcini:
+ * Modul prelozi jeden vyraz z vystupu lexeru na AST. Je posunovo-redukcni:
  * zadna rekurze ani predvidani do hloubky, o kazdem kroku rozhoduje jedina
  * bunka precedencni tabulky.
  *
  * O chovani se deleji dve rucni tabulky v docs/:
  * - precedencni_tabulka.md - kdy se posunuje a kdy se redukuje,
  * - pravidla_redukce.md - ktere pravidlo se uplatni a jake AST z nej vznikne.
- *
- * Stav analyzy, tedy aktualni token i chybovy kod, ma modul zatim vlastni.
- * Chybu proto hlasi vlastnim parse_expr_status(), nikoli sdilenym
- * parser_status(); viz TODO (#36) u parse_expr().
  */
-
-/**
- * @brief Kod chyby naposledy bezici analyzy.
- *
- * TODO: docasne, nez parser.c prevezme sdileny parser_status() (viz #36)
- *
- * Volat az po navratu parse_expr(): pred analyzou je hodnota 0 a kazde
- * volani parse_expr() ji prepise podle sveho vysledku.
- *
- * @return 0 pokud analyza neskoncila chybou, jinak 2 syntaxe nebo 99
- *         alokace (Spec 6, s. 18)
- */
-int parse_expr_status(void);
 
 /**
  * @brief Precedencni analyza jednoho vyrazu.
  *
- * Rozhoduje tabulka v docs/precedencni_tabulka.md a pravidla v
- * docs/pravidla_redukce.md.
+ * Stav parseru (aktualni token, kod chyby, hloubka zavorek) drzi volajici v
+ * parseru; analyza si ho pujcuje pres parser_peek() a parser_consume() a kod
+ * chyby zapisuje pres parser_set_error(). Zadny vlastni lexer si nedrzi, takze
+ * navazujici rekurzivni sestup vidi presne ten token, na kterem analyza
+ * skoncila.
  *
- * @return koren AST vyrazu, pri chybe NULL. Kod chyby vrati
- *         parse_expr_status(): 2 syntaxe, 99 alokace (Spec 6, s. 18).
- *
- * TODO (#36): prvni token vyrazu cte zatim parse_expr sam do vlastni
- * staticke promenne. Volajici tedy nesmi predem nic nacist a na ukoncujici
- * token nedosahne; oboji se spravi az presunem do sdileneho stavu parseru.
- *
- * Token, na kterem analyza skoncila, tedy prvni token za vyrazem:
- * - pri uspechu zustava precteny jako lookahead a patri volajicimu, ktery
- *   od nej pokracuje,
- * - pri chybe ho uvolni parse_expr, protoze zadny dalsi preklad nenasleduje.
- *
- * Retezce, ktere lexer alokoval pro TOKEN_ID a TOKEN_STRING_LIT uvnitr
- * vyrazu, uvolni parse_expr. Co z nich ma prezit, drzi AST jako vlastni
- * kopii.
- *
- * **beware:** dokud neni #36 vyresene, "patri volajicimu" znamena jen to,
- * ze analyza token neuvolnila - zadny pristup na nej zatim neexistuje,
- * lezi v soukrome staticke promenne parser_expr.c.
- *
- * **beware:** vyraz ukonci i token, ktery tam nepatri. Cokoliv, co neni
- * operatorem vyrazu - klicove slovo, ';', novy radek ci TOKEN_EOF - ma v
- * tabulce tvar konciciho '$', takze analyza vyraz prijme a token necha
- * stat. Chybejici oddelovac mezi vyrazem a dalsi konstrukci proto neni
- * chyba teto analyzy.
+ * @return koren AST vyrazu, pri chybe NULL; kod chyby je v p->code
+ *         (2 syntaxe, 99 alokace - Spec 6, s. 18). Token za vyrazem zustava
+ *         nezkonzumovany a patri volajicimu.
  *
  * @see docs/precedencni_tabulka.md - rozhoduje, kdy se redukuje
  * @see docs/pravidla_redukce.md - rozhoduje, na co se redukuje
  */
-Node *parse_expr(void);
+Node* parser_parse_expr(Parser* p, ExprContext ctx);
 
-#endif //IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H
+/**
+ * @brief True pro token, kterym muze vyraz zacit.
+ *
+ * Pouziva ho strukturalni parser, kdyz rozhoduje, zda radek nebo blok
+ * pokracuje.
+ */
+bool parser_can_start_expr(token_type_t t);
+
+/**
+ * @name Sdilene pomocne funkce parseru
+ * Pomocne funkce pro proud tokenu a AST, implementovane v parser.c. Analyza
+ * vyuziva lookahead volajiciho namisto vlastni pozice v lexeru.
+ * @{
+ */
+void parser_set_error(Parser* p, int code);
+token_t parser_peek(Parser* p, size_t offset);
+token_t parser_consume(Parser* p);
+bool parser_expect(Parser* p, token_type_t expected, token_t* out_tok);
+char* parser_take_arena_string(Parser* p, token_t* tok);
+Node* parser_make_node(Parser* p, NodeKind kind, Pos pos);
+/** @} */
+
+/**
+ * @brief Strukturalni hook pro if jako vyraz.
+ *
+ * Vyrazove jadro si ho pujcuje z parser.c, protoze if ma vlastni vetve a
+ * odsazeni (implementuje parser.c).
+ */
+Node* parser_parse_if_expr(Parser* p);
+
+/** @brief Uvolni Parser, ktery jeho vlastnik zahodi (implementuje parser.c). */
+void parser_release(Parser* p);
+
+/**
+ * @name Jednorazove rozhrani pro testy
+ * Rozhrani pro testy vyrazoveho jadra (tests/parser_expr_test.cpp), ktere si
+ * Parser nedrzi. parse_expr() precte prave jeden vyraz z aktualni pozice
+ * lexeru, kod vraci pres parse_expr_status() a cokoli jineho nez konec
+ * logickeho radku nebo konec vstupu je chyba 2.
+ * @{
+ */
+int parse_expr_status(void);
+Node* parse_expr(void);
+
+/** @} */
+
+#endif // IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2_PARSER_EXPR_H

@@ -1,125 +1,63 @@
+/*
+Implementace prekladace imperativniho jazyka IFJ26
+Nazev tymu: IFJ_BUDOUCI_STEVE_JOBS_FIRMA_V2
+Autori: Vojtech Tmej xtmejvo00, xpytlia00 - Adam Pytlik
+*/
+
 #include "parser_expr.h"
+#include "parser_expr_internal.h"
 
 #include <assert.h>
 #include <stdbool.h>
 #include <stdlib.h>
-
-#include "lexer.h"
-#include "parser_expr_internal.h"
+#include <string.h>
 
 /**
  * @file
  * @brief Precedencni analyza jednoho vyrazu, implementace kontraktu z
  *        parser_expr.h.
  *
- * Algoritmus je posunovo-redukcini z prednasky VIII. Na zasobniku stoji
+ * Algoritmus je posunovo-redukcni z prednasky VIII. Na zasobniku stoji
  * terminaly, dosud nedokoncene E a znacky, ktere oddeluji handle. Kazdy krok
  * porovna terminal nejblize vrcholu zasobniku s aktualnim tokenem v tabulce
  * prec_table a podle jeji hodnoty posune, redukuje, nebo skonci chybou 2.
+ * Operand (literal, identifikator s volanim, if-vyraz, interpolovany
+ * retezec) se pri posunu naparsuje cely, tabulka ho vidi jako jeden terminal
+ * i.
  *
- * Veskerou logiku nesou dve rucni tabulky, kod je jen prohledava:
+ * Logiku nesou dve rucni tabulky, kod je jen prohledava:
  * - prec_table - kdy se posune a kdy se redukuje (docs/precedencni_tabulka.md)
  * - rules - na co se redukuje a jake AST z toho je (docs/pravidla_redukce.md)
  *
  * Chybove kody dle Spec 6, s. 18: 2 syntaxe, 99 alokace.
  */
 
-/**
- * @brief Aktualni token analyzy, tedy ten, ktery jeste nezpracovala.
- *
- * TODO: po dopsani parser.c se oboji presune do sdileneho stavu parseru
- * (viz kontrakt v parser_expr.h)
- */
-static token_t current;
-
-/**
- * @brief Kod chyby, ktery po analyze vrati parse_expr_status().
- *
- * Nulu do nej dava parse_expr na svem zacatku, analyza do ni zapisuje
- * prubezne: 2 syntaxe, 99 alokace (Spec 6, s. 18).
- */
-static int error_code;
-
-/**
- * @brief Priznak, ze za dosud prectenymi tokeny jeste muze prijit operand.
- *
- * Podle nej se TOKEN_MINUS rozhodne jako unarni nebo binarni (#14): po
- * operandu a za ')' je vzdy binarni, jinde unarni. Nastavuje ho consume() a
- * bere ho map().
- */
-static bool expect_operand;
-
-/**
- * @brief Posun o jeden token dopredu a prehodit, jaky druh minusu cekame.
- *
- * O druhu minusu (#14) rozhoduje pouze predchozi token: po operandu a za ')'
- * muze nasledovat jen binarni, po operatoru ci '(' jen unarni. Lexer oba
- * druhy nerozlisuje, proto si je analyza pametuje sama.
- *
- * @param shifted symbol, ktery prave dosel na zasobnik, napr. SYM_ID
- *
- * **beware:** vola se az po uspesnem posunu: current prepise vzdy, takze by
- * pred nim selhani alokace posunulo vstup, zatimco zasobnik by zustal stejny.
- */
-static void consume(sym_t shifted)
-{
-    expect_operand = !(shifted == SYM_ID || shifted == SYM_RPAR);
-    current = lexer_next_token();
-}
-
-/**
- * @brief Precedencni tabulka: radek je terminal nejblize vrcholu zasobniku,
- *        sloupec je terminal, ktery je zrovna na vstupu.
- *
- * Hodnoty bunek: '<' posun se znackou, '>' redukce, '-' prazdna bunka a tedy
- * chyba 2, '=' posun bez znacky. Ten dela jedina pareja '(' ')': uzaviraci
- * zavorka se posune bez znacky, aby '( E )' zustalo jeden handle a uplatnilo
- * se pravidlo 2.
- *
- * Rukopis tabulky i vyklad bunek je v docs/precedencni_tabulka.md, poradi
- * radku i sloupcu je poradi sym_t. Prazdnych bunek je 31 a vsechny vedou ke
- * stejne chybe 2 (R1 v dokumentaci).
- *
- * **beware:** radek i sloupec SYM_UPLUS tu jsou proto, ze je ma i
- * dokumentace, ale map() do nich nikdy nesahne - unarni plus Specifikace
- * nepripousti.
- *
- * @see docs/precedencni_tabulka.md - odkud se berou hodnoty bunek
- */
-/*                    +u  -u  *   /   +   -   <   <=  >   >=  ==  !=  (   )   i   $    */
-static const char prec_table[SYM_COUNT][SYM_COUNT] = {
-    /* +u  */ {'<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
-    /* -u  */ {'<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
-    /* *   */ {'<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
-    /* /   */ {'<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
-    /* +   */ {'<', '<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
-    /* -   */ {'<', '<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
-    /* <   */ {'<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '<', '>', '<', '>'},
-    /* <=  */ {'<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '<', '>', '<', '>'},
-    /* >   */ {'<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '<', '>', '<', '>'},
-    /* >=  */ {'<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '<', '>', '<', '>'},
-    /* ==  */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '-', '-', '<', '>', '<', '>'},
-    /* !=  */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '-', '-', '<', '>', '<', '>'},
-    /* (   */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '=', '<', '-'},
-    /* )   */ {'-', '-', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '-', '>', '-', '>'},
-    /* i   */ {'-', '-', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '-', '>', '-', '>'},
-    /* $   */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '-', '<', '-'},
+/* clang-format off */
+/*                    +u  -u  !   *   /   +   -   <   <=  >   >=  ==  !=  &&  ||  (   )   i   $  */
+static const char prec_table[SYM_COUNT][SYM_COUNT + 1] = {
+    /* +u  */ {'<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* -u  */ {'<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* !   */ {'<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* *   */ {'<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* /   */ {'<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* +   */ {'<', '<', '<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* -   */ {'<', '<', '<', '<', '<', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* <   */ {'<', '<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* <=  */ {'<', '<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* >   */ {'<', '<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* >=  */ {'<', '<', '<', '<', '<', '<', '<', '-', '-', '-', '-', '>', '>', '>', '>', '<', '>', '<', '>'},
+    /* ==  */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '-', '-', '>', '>', '<', '>', '<', '>'},
+    /* !=  */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '-', '-', '>', '>', '<', '>', '<', '>'},
+    /* &&  */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '>', '>', '<', '>', '<', '>'},
+    /* ||  */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '>', '<', '>', '<', '>'},
+    /* (   */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '=', '<', '-'},
+    /* )   */ {'-', '-', '-', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '-', '>', '-', '>'},
+    /* i   */ {'-', '-', '-', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '>', '-', '>', '-', '>'},
+    /* $   */ {'<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '<', '-', '<', '-'}
 };
+/* clang-format on */
 
-/**
- * @brief Prava strana kazdeho pravidla, ocislovana podle
- *        docs/pravidla_redukce.md.
- *
- * Cislo pravidla neni jen kvuli dokumentaci: reduce() podle nej pozna, ktery
- * z konstruktoru AST ma volat. Kazdy radek ma za sebou poznamku s pravidlem
- * v inferencni notaci, takze se tabulka da cist stejne jako dokumentace.
- *
- * match_rule() prohledava v tomto poradi a vraci prvni shodu. Zadna dve
- * pravidla tu nemaji stejnou pravou stranu - lisi se delekou nebo terminalem
- * operatoru, a proto je od sebe oddelene i unarni a binarni minus.
- *
- * @see docs/pravidla_redukce.md - cislovani a vyznam pravidel
- */
+/* clang-format off */
 static const rule_t rules[] = {
     {1, 1, {{IT_TERM, SYM_ID}}}, /* E -> i */
     {2, 3, {{IT_TERM, SYM_LPAR}, {IT_NONTERM, 0}, {IT_TERM, SYM_RPAR}}}, /* E -> ( E ) */
@@ -134,12 +72,17 @@ static const rule_t rules[] = {
     {11, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_EQ}, {IT_NONTERM, 0}}}, /* E -> E == E */
     {12, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_NEQ}, {IT_NONTERM, 0}}}, /* E -> E != E */
     {13, 2, {{IT_TERM, SYM_UMINUS}, {IT_NONTERM, 0}}}, /* E -> -u E */
+    {14, 2, {{IT_TERM, SYM_NOT}, {IT_NONTERM, 0}}}, /* E -> ! E (BOOLTHEN) */
+    {15, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_AND}, {IT_NONTERM, 0}}}, /* E -> E && E (BOOLTHEN) */
+    {16, 3, {{IT_NONTERM, 0}, {IT_TERM, SYM_OR}, {IT_NONTERM, 0}}}, /* E -> E || E (BOOLTHEN) */
+    {17, 2, {{IT_TERM, SYM_LPAR}, {IT_TERM, SYM_RPAR}}}, /* E -> ( ) : the Unit literal */
 };
+/* clang-format on */
 
 /**
  * @brief Prida polozku na vrchol zasobniku, pri potrebe pole prealokuje.
  *
- * Prvni prirostek je 4 mista, pak se kapacita vzdy zdvojnasobi. Pri rustu se
+ * Prvni prirustek je 4 mista, pak se kapacita vzdy zdvojnasobi. Pri rustu se
  * pole muze prestehovat, proto se po polozkach chodi jen pomoci indexu:
  * zadna funkce nedrzi ukazatel do items z predchoziho volani.
  *
@@ -190,7 +133,7 @@ static item_t pop(stack_t* stack)
 }
 
 /**
- * @brief Nahledne na polozku nejvyssi, zasobnik zustava cely.
+ * @brief Nahledne na nejvyssi polozku, zasobnik zustava cely.
  *
  * @param stack zasobnik, ktery se jen cte
  * @return polozka, ktera je zrovna navrchu
@@ -231,98 +174,211 @@ static item_t highest_terminal(const stack_t* stack)
 }
 
 /**
- * @brief Posune terminal na zasobnik a pod nej vlozi znacku handle.
+ * @brief Inserts a handle mark right after the terminal nearest the stack
+ *        top.
  *
- * Znacka se podle prednasky VIII (s. 5) vlozi za nejvyssim terminalem, ne az
- * pred shiftovany symbol - diky tomu se do handle dostane i E, ktery nad tim
- * terminalem lezi. Lezi-li navrchu prave takove E, znacka jde pod nej.
+ * A nonterminal already above that terminal stays above the new mark and is
+ * part of the next handle.
  *
- * @param stack zasobnik, na ktery se posouva
- * @param sym terminal, ktery se posouva
- * @param token token, ktery za symem stal; od ted patri jeho retezec
- *              zasobniku
- * @return false jen kdyz selhala alokace; chybovy kod 99 prida az volajici
- *
- * **beware:** selha-li az druhy push, na zasobniku zustane lezet sama
- * znacka. Analyza v takovem pripade konci a uklizi vse, takze to nevadi -
- * neni to vsak stav, ze ktereho by se dalo pokracovat.
- *
- * @see docs/pravidla_redukce.md - trasovani, jak znacka meni podobu handle
+ * @return false only when the allocation failed
  */
-static bool shift_with_mark(stack_t* stack, sym_t sym, token_t token)
+static bool insert_mark(stack_t* stack)
 {
     const item_t mark = {.kind = IT_MARK};
-    const item_t term = {.kind = IT_TERM, .sym = sym, .token = token};
 
     if (top(stack).kind == IT_TERM)
     {
-        return push(stack, mark) && push(stack, term);
+        return push(stack, mark);
     }
 
     const item_t above = pop(stack);
-    return push(stack, mark) && push(stack, above) && push(stack, term);
+    const bool ok = push(stack, mark) && push(stack, above);
+    return ok;
 }
 
 /**
- * @brief Prevede token na terminal precedencni tabulky.
+ * @brief Uvolni retezec, ktery k tokenu alokoval lexer.
  *
- * Vsechny druhy operandu (TOKEN_ID, TOKEN_INT_LIT, TOKEN_DOUBLE_LIT,
- * TOKEN_STRING_LIT) davaji tyz terminal SYM_ID: syntaxe mezi nimi
- * nerozlisuje, az leaf_from() z tokenu pozna, jaky uzel AST ma byt.
+ * Retezec ma jen TOKEN_ID a TOKEN_STRING_LIT (lexer.h: lexer allocates /
+ * parser frees), u ostatnich druhu je v attr jen hodnota a neni co vracet.
  *
- * @param token typ tokenu, ktery zrovna sedi na vstupu
- * @param expect_operand priznak, ze dosud prectene tokeny nemohly operand
- *        dokoncit - TOKEN_MINUS se pak tvari jako unarni SYM_UMINUS
- * @return terminal patricny tokenu, SYM_DOLLAR za vsechno, co operatorem
- *         vyrazu neni
+ * @param token token, jehoz retezec se uvolnuje
  *
- * Parametr prekriva statickou promennou stejneho jmena: vsechna volani v
- * analyze ji predavaji prave tu, takze se funkce chova jako by ctela global.
- *
- * **beware:** default vraci SYM_DOLLAR i pro klicova slova, ';', novy radek
- * ci TOKEN_EOF, takze jakykoliv takovy token tvarove ukoncuje vyraz. Analyza
- * proto vyraz prijme i tam, kde teprve ma prijit oddelovac. Pravdivostni
- * literaly padaji do defaultu take, BOOLTHEN je zatim nema.
+ * Hotove AST tim o nic neprijde: uzel, ktery mel retezec uchovat, pracuje jen
+ * s kopii z ast_strdup().
  */
-static sym_t map(token_type_t token, bool expect_operand)
+static void free_token(const token_t* token)
 {
-    switch (token)
+    if (token->type == TOKEN_ID || token->type == TOKEN_STRING_LIT)
     {
-    case TOKEN_PLUS: return SYM_PLUS;
-    case TOKEN_MINUS:
-        if (expect_operand)
-        {
-            return SYM_UMINUS;
-        }
-        return SYM_MINUS;
-    case TOKEN_MUL: return SYM_MUL;
-    case TOKEN_DIV: return SYM_DIV;
-    case TOKEN_LT: return SYM_LT;
-    case TOKEN_LEQ: return SYM_LEQ;
-    case TOKEN_GT: return SYM_GT;
-    case TOKEN_GEQ: return SYM_GEQ;
-    case TOKEN_EQ: return SYM_EQ;
-    case TOKEN_NEQ: return SYM_NEQ;
-    case TOKEN_LPAR: return SYM_LPAR;
-    case TOKEN_RPAR: return SYM_RPAR;
-    case TOKEN_ID:
-    case TOKEN_INT_LIT:
-    case TOKEN_DOUBLE_LIT:
-    case TOKEN_STRING_LIT: return SYM_ID;
-    default: return SYM_DOLLAR;
+        free(token->attr.str);
     }
 }
 
 /**
- * @brief Kod chyby naposledy bezici analyzy, kontrakt je v parser_expr.h.
+ * @brief Postavi listovy uzel pro literal, pravidlo 1 (E -> i).
  *
- * TODO: docasne, nez parser.c prevezme sdileny parser_status() (viz #36)
+ * Terminal i je v tabulce jeden symbol, v AST ale nekolik rozdilnych listu;
+ * o ktery jde, rozhodne typ tokenu.
  *
- * @return 0 bez chyby, 2 syntaxe, 99 alokace (Spec 6, s. 18)
+ * @param p parser, do ktereho se pri chybe zapise kod
+ * @param token token operandu
+ * @return uzel v arene AST, NULL pri chybe: 2 pro token, ktery listem byt
+ *         nemuze, 99 pri selhani alokace
+ *
+ * @see docs/pravidla_redukce.md - pravidlo 1
  */
-int parse_expr_status(void)
+static Node* leaf_from(Parser* p, const token_t* token)
 {
-    return error_code;
+    NodeKind kind;
+
+    switch (token->type)
+    {
+    case TOKEN_ID:
+        kind = N_IDENT;
+        break;
+    case TOKEN_INT_LIT:
+        kind = N_INT_LIT;
+        break;
+    case TOKEN_DOUBLE_LIT:
+        kind = N_DOUBLE_LIT;
+        break;
+    case TOKEN_STRING_LIT:
+        kind = N_STRING_LIT;
+        break;
+    case TOKEN_TRUE_LIT:
+    case TOKEN_FALSE_LIT:
+        kind = N_BOOL_LIT;
+        break;
+    default:
+        parser_set_error(p, 2);
+        return NULL;
+    }
+
+    char* text = NULL;
+    if (kind == N_IDENT || kind == N_STRING_LIT)
+    {
+        text = ast_strdup(token->attr.str);
+        if (text == NULL)
+        {
+            parser_set_error(p, 99);
+            return NULL;
+        }
+    }
+
+    Node* node = parser_make_node(p, kind, (Pos){token->line, token->col});
+    if (node == NULL)
+    {
+        return NULL;
+    }
+
+    switch (kind)
+    {
+    case N_IDENT:
+        node->ident.name = text;
+        break;
+    case N_STRING_LIT:
+        node->string_lit.value = text;
+        break;
+    case N_INT_LIT:
+        node->int_lit.value = token->attr.int_val;
+        break;
+    case N_DOUBLE_LIT:
+        node->double_lit.value = token->attr.dbl_val;
+        break;
+    case N_BOOL_LIT:
+        node->bool_lit.value = token->type == TOKEN_TRUE_LIT;
+        break;
+    default:
+        assert(false);
+        break;
+    }
+
+    return node;
+}
+
+/**
+ * @brief Postavi binarni operator, pravidla 3 az 12, 15 a 16 (E -> E op E).
+ *
+ * Binarni operator ma jeden tvar, staci jeden konstruktor. Operator se bere
+ * z tokenu prostredniho terminalu, od nej je i pozice uzlu.
+ *
+ * @param p parser, ktery uzel alokuje
+ * @param handle prvni polozka handle, prave tri polozky
+ * @return uzel N_BIN_OP v arene AST, NULL pri selhani alokace uzlu
+ *
+ * @see docs/pravidla_redukce.md - pravidla 3 az 12, 15 a 16
+ */
+static Node* bin_from(Parser* p, const item_t* handle)
+{
+    const token_t* op = &handle[1].token;
+
+    Node* node = parser_make_node(p, N_BIN_OP, (Pos){op->line, op->col});
+    if (node == NULL)
+    {
+        return NULL;
+    }
+
+    node->bin_op.op = op->type;
+    node->bin_op.lhs = handle[0].node;
+    node->bin_op.rhs = handle[2].node;
+
+    return node;
+}
+
+/**
+ * @brief Postavi unarni operator, pravidla 13 a 14 (E -> -u E, E -> ! E).
+ *
+ * Pozici uzlu dava operator, aby pripadna chyba ukazala na nej a ne
+ * doprostred operandu.
+ *
+ * @param p parser, ktery uzel alokuje
+ * @param handle prvni polozka handle, prave dve polozky
+ * @return uzel N_UNARY_OP v arene AST, NULL pri selhani alokace uzlu
+ *
+ * @see docs/pravidla_redukce.md - pravidla 13 a 14
+ */
+static Node* unary_from(Parser* p, const item_t* handle)
+{
+    const token_t* op = &handle[0].token;
+
+    Node* node = parser_make_node(p, N_UNARY_OP, (Pos){op->line, op->col});
+    if (node == NULL)
+    {
+        return NULL;
+    }
+
+    node->unary_op.op = op->type;
+    node->unary_op.operand = handle[1].node;
+
+    return node;
+}
+
+/**
+ * @brief Postavi literal hodnoty Unit, pravidlo 17 (E -> ( )).
+ *
+ * AST nema vlastni druh uzlu, takze je to N_IDENT se jmenem
+ * UNIT_LITERAL_NAME.
+ *
+ * @return uzel v arene AST, NULL pri selhani alokace
+ */
+static Node* unit_from(Parser* p, const item_t* handle)
+{
+    Node* node = parser_make_node(
+        p, N_IDENT, (Pos){handle[0].token.line, handle[0].token.col});
+    if (node == NULL)
+    {
+        return NULL;
+    }
+
+    node->ident.name = ast_strdup(UNIT_LITERAL_NAME);
+    if (node->ident.name == NULL)
+    {
+        parser_set_error(p, 99);
+        return NULL;
+    }
+
+    return node;
 }
 
 /**
@@ -332,11 +388,8 @@ int parse_expr_status(void)
  * vysledek bere jako mez, ne jako prvni prvek handle.
  *
  * @param stack zasobnik, ve kterem se hleda
- * @return index znacky, za ktera handle zacina
- *
- * Redukce se spusti jen z bunek '>', ktere vzdy sedi nad posunutym
- * terminalem, a nad tim terminalem znacka vzdy je. Navrat 0 je pojistka pro
- * build bez assertionu, kde by jinak nasledovala redukce od spodu zasobniku.
+ * @return index znacky, za kterou handle zacina; stack->len, kdyz na
+ *         zasobniku zadna neni (reduce() to hlasi jako chybu 2)
  */
 static size_t find_mark(const stack_t* stack)
 {
@@ -348,8 +401,7 @@ static size_t find_mark(const stack_t* stack)
         }
     }
 
-    assert(false);
-    return 0;
+    return stack->len;
 }
 
 /**
@@ -357,7 +409,7 @@ static size_t find_mark(const stack_t* stack)
  *
  * Handle je souvisla rada polozek mezi znackou a vrcholem zasobniku.
  * Neterminaly se porovnavaji jen na druh, terminaly i na symbol; protoze se
- * pravidla lisi delekou nebo terminalem, muze odpovidat nanejvys jedno.
+ * pravidla lisi delkou nebo terminalem, muze odpovidat nanejvys jedno.
  * Nad tri ani neprohledava, zadne pravidlo tak dlouhou stranu nema.
  *
  * @param handle prvni polozka handle, tedy polozka za znackou
@@ -385,8 +437,8 @@ static const rule_t* match_rule(const item_t* handle, size_t len)
         for (size_t i = 0; i < len; i++)
         {
             const rsym_t* want = &rule->rhs[i];
-            if (handle[i].kind != want->kind
-                || (want->kind == IT_TERM && handle[i].sym != want->sym))
+            if (handle[i].kind != want->kind ||
+                (want->kind == IT_TERM && handle[i].sym != want->sym))
             {
                 same = false;
                 break;
@@ -401,157 +453,25 @@ static const rule_t* match_rule(const item_t* handle, size_t len)
     return NULL;
 }
 
-/**
- * @brief Uvolni retezec, ktery k tokenu alokoval lexer.
- *
- * Retezec ma jen TOKEN_ID a TOKEN_STRING_LIT (lexer.h: lexer allocates /
- * parser frees), u ostatnich druhu je v attr jen hodnota a neni co vracet.
- *
- * @param token token, jehoz retezec se uvolnuje
- *
- * Hotove AST tim nic neprjde: uzel, ktery mel retezec uchovat, pracuje jen
- * s kopii z ast_strdup().
- */
-static void free_token(const token_t* token)
-{
-    if (token->type == TOKEN_ID || token->type == TOKEN_STRING_LIT)
-    {
-        free(token->attr.str);
-    }
-}
-
-/**
- * @brief Postavi listovy uzel pro operand, pravidlo 1 (E -> i).
- *
- * Terminal i je v tabulce jeden symbol, v AST ale ctyri rozdilne listy, o
- * ktery jde rozhodne typ tokenu. Pravdivostni literaly sem patri az s
- * BOOLTHEN, dnes je map posila na SYM_DOLLAR.
- *
- * @param token token operandu, ktery redukovany terminal nesl
- * @return uzel v arene AST, NULL znamena chybu alokace - at uz kopie
- *         retezce, nebo uzlu
- *
- * **beware:** mimo ctyri druhy operandu se sem token dostane leda chybou v
- * map(); default proto jen asertuje a vraci NULL, coz by analyza bez
- * assertionu popsala chybou 99.
- *
- * @see docs/pravidla_redukce.md - pravidlo 1
- */
-static Node* leaf_from(const token_t* token)
-{
-    NodeKind kind;
-
-    switch (token->type)
-    {
-    case TOKEN_ID: kind = N_IDENT; break;
-    case TOKEN_INT_LIT: kind = N_INT_LIT; break;
-    case TOKEN_DOUBLE_LIT: kind = N_DOUBLE_LIT; break;
-    case TOKEN_STRING_LIT: kind = N_STRING_LIT; break;
-    default:
-        assert(false);
-        return NULL;
-    }
-
-    char* text = NULL;
-    if (kind == N_IDENT || kind == N_STRING_LIT)
-    {
-        text = ast_strdup(token->attr.str);
-        if (text == NULL)
-        {
-            return NULL;
-        }
-    }
-
-    Node* node = ast_new(kind, token->line, token->col);
-    if (node == NULL)
-    {
-        return NULL;
-    }
-
-    switch (kind)
-    {
-    case N_IDENT: node->ident.name = text; break;
-    case N_STRING_LIT: node->string_lit.value = text; break;
-    case N_INT_LIT: node->int_lit.value = token->attr.int_val; break;
-    case N_DOUBLE_LIT: node->double_lit.value = token->attr.dbl_val; break;
-    default:
-        assert(false);
-        break;
-    }
-
-    return node;
-}
-
-/**
- * @brief Postavi binarni operator, pravidla 3 az 12 (E -> E <op> E).
- *
- * Deset binarnich operatoru ma jeden tvar, staci jeden konstruktor. Operator
- * se bere z tokenu prostredniho terminalu, od nej je i pozice uzlu.
- *
- * @param handle prvni polozka handle, prave tri polozky
- * @return uzel N_BIN_OP v arene AST, NULL pri selhani alokace uzlu
- *
- * @see docs/pravidla_redukce.md - pravidla 3 az 12
- */
-static Node* bin_from(const item_t* handle)
-{
-    const token_t* op = &handle[1].token;
-
-    Node* node = ast_new(N_BIN_OP, op->line, op->col);
-    if (node == NULL)
-    {
-        return NULL;
-    }
-
-    node->bin_op.op = op->type;
-    node->bin_op.lhs = handle[0].node;
-    node->bin_op.rhs = handle[2].node;
-
-    return node;
-}
-
-/**
- * @brief Postavi unarni minus, pravidlo 13 (E -> -u E).
- *
- * Pozici uzlu dava operator, aby pripadna chyba ukazala na minus a ne
- * doprostred operandu.
- *
- * @param handle prvni polozka handle, prave dve polozky
- * @return uzel N_UNARY_OP v arene AST, NULL pri selhani alokace uzlu
- *
- * @see docs/pravidla_redukce.md - pravidlo 13
- */
-static Node* unary_from(const item_t* handle)
-{
-    const token_t* op = &handle[0].token;
-
-    Node* node = ast_new(N_UNARY_OP, op->line, op->col);
-    if (node == NULL)
-    {
-        return NULL;
-    }
-
-    node->unary_op.op = op->type;
-    node->unary_op.operand = handle[1].node;
-
-    return node;
-}
+static Node* parse_members(Parser* p, Node* expr);
 
 /**
  * @brief Redukce: vymeni handle mezi znackou a vrcholem zasobniku za E.
  *
  * find_mark rekne, kde pod handle lezi znacka, match_rule rekne, jake na nej
- * plati pravidlo. Podle jeho cisla se postavi AST: pravidlo 1 ma leaf_from,
- * 3 az 12 bin_from, 13 unary_from a pravidlo 2 - zavorky v AST stopu
- * nenechavaji, nesou ji uz tvarem uzlu, takze jen preda E uvnitr.
+ * plati pravidlo. Podle jeho cisla se postavi AST: pravidlo 1 jen prevezme
+ * operand, ktery shift() naparsoval cely, 3 az 12, 15 a 16 bin_from, 13 a 14
+ * unary_from, 17 unit_from a pravidlo 2 - zavorky v AST stopu nenechavaji,
+ * nesou ji uz tvarem uzlu, takze jen preda E uvnitr.
  *
- * Handle pak z zasobniku zmizi vcetne svych terminalu a jejich retezcu a
- * navrch se vrati E jako IT_NONTERM. AST o nic neprjde: co melo z tokenu
- * prezit, uz uzel ma ve vlastni kopii.
+ * Handle pak ze zasobniku zmizi vcetne svych terminalu a jejich retezcu a
+ * navrch se vrati E jako IT_NONTERM.
  *
+ * @param p parser, do ktereho se zapise kod chyby
  * @param stack zasobnik, ktery se redukuje
- * @return false pri chybe, error_code pak nese 2 (zadne pravidlo neodpovida)
- *         nebo 99 (selhala alokace uzlu ci zasobniku)
+ * @return false pri chybe, p->code pak nese 2 (zadna znacka nebo zadne
+ *         pravidlo, vcetne '+u E') nebo 99 (selhala alokace uzlu ci
+ *         zasobniku)
  *
  * **beware:** nez se handle ulozi jako E, pri chybe na zasobniku zustava a
  * uvolni ho az parse_expr_cleanup(); hotove podstromy mezitim ziji dal v
@@ -560,15 +480,22 @@ static Node* unary_from(const item_t* handle)
  * @see docs/precedencni_tabulka.md - bunka '>', ktera redukci spusti
  * @see docs/pravidla_redukce.md - co ktere pravidlo da za AST
  */
-static bool reduce(stack_t* stack)
+static bool reduce(Parser* p, stack_t* stack)
 {
     const size_t mark = find_mark(stack);
+    if (mark >= stack->len)
+    {
+        parser_set_error(p, 2);
+        return false;
+    }
     const size_t len = stack->len - mark - 1;
 
     const rule_t* rule = match_rule(&stack->items[mark + 1], len);
     if (rule == NULL)
     {
-        error_code = 2;
+        /* Includes '+u E': unary plus is optional and has no rule,
+        so it fails here like any other missing handle. */
+        parser_set_error(p, 2);
         return false;
     }
 
@@ -578,20 +505,38 @@ static bool reduce(stack_t* stack)
     switch (rule->number)
     {
     case 1: /* E -> i */
-        built = leaf_from(&handle[0].token);
+        /* An operand is already parsed when it is shifted, so that calls,
+           member chains and if-expressions stay whole operands */
+        built = handle[0].node;
         break;
 
-    case 2: /* E -> ( E ): zavorky se v AST neobjevi, staci E uvnitr */
+    case 2: /* E -> ( E ): zavorky v AST stopu nenechavaji, nesou ji uz tvarem
+             */
         built = handle[1].node;
         break;
 
-    case 3: case 4: case 5: case 6: case 7: /* E -> E <op> E */
-    case 8: case 9: case 10: case 11: case 12:
-        built = bin_from(handle);
+    case 3:
+    case 4:
+    case 5:
+    case 6:
+    case 7: /* E -> E <op> E */
+    case 8:
+    case 9:
+    case 10:
+    case 11:
+    case 12:
+    case 15:
+    case 16:
+        built = bin_from(p, handle);
         break;
 
     case 13: /* E -> -u E */
-        built = unary_from(handle);
+    case 14: /* E -> ! E */
+        built = unary_from(p, handle);
+        break;
+
+    case 17: /* E -> ( ) */
+        built = unit_from(p, handle);
         break;
 
     default:
@@ -601,7 +546,8 @@ static bool reduce(stack_t* stack)
 
     if (built == NULL)
     {
-        error_code = 99;
+        if (p->code == 0)
+            parser_set_error(p, 99);
         return false;
     }
 
@@ -617,7 +563,7 @@ static bool reduce(stack_t* stack)
     stack->len = mark;
     if (!push(stack, (item_t){.kind = IT_NONTERM, .node = built}))
     {
-        error_code = 99;
+        parser_set_error(p, 99);
         return false;
     }
 
@@ -625,18 +571,15 @@ static bool reduce(stack_t* stack)
 }
 
 /**
- * @brief Uklizi po analyze: jeji zasobnik, tokeny na nem a pripadny lookahead.
+ * @brief Uklidi po analyze: jeji zasobnik a retezce tokenu na nem.
  *
  * Vraci presne to, co do nej volajici da, takze kazda vetev analyzy muze
- * skoncit jednim returnem.
+ * skoncit jednim returnem. Uzly AST se tu neuvolnuji, ziji v arene do
+ * ast_release_all().
  *
  * @param stack zasobnik, ktery analyza pouzila; jeho pole tim zanika
  * @param result vysledek, ktery se ma vratit navrch, pri chybe NULL
- * @return presne result, mezitim se s nim nic nedeje
- *
- * Aktualni token uvolni jen tehdy, kdyz analyza selhala - pri uspechu patri
- * volajicimu jako lookahead (kontrakt v parser_expr.h). Uzly AST se tu
- * neuvolnuji, ziji v arene do ast_release_all().
+ * @return presne result
  */
 static Node* parse_expr_cleanup(stack_t* stack, Node* result)
 {
@@ -648,109 +591,608 @@ static Node* parse_expr_cleanup(stack_t* stack, Node* result)
         }
     }
 
-    if (error_code != 0)
-    {
-        free_token(&current);
-    }
-
     free(stack->items);
     return result;
 }
 
 /**
- * @brief Hlavni smycka analyzy: posun, redukce, ukoncovaci podminka.
+ * @brief Parses a single parenthesized argument list:
+ *        '(' [ expr (',' expr)* [','] ] ')'
  *
- * Zacina se na zarazce SYM_DOLLAR na dne zasobniku. Kazda iterace porovna
- * terminal nejblize vrcholu s aktualnim tokenem v prec_table: '<' posune se
- * znackou pres shift_with_mark, '=' posune bez znacky, '>' redukuje pres
- * reduce() a '-' je prazdna bunka, tedy chyba 2. Smycka bezi, dokud neni
- * '$' zaroven na vstupu i na vrcholu zasobniku (R3 v dokumentaci).
- *
- * @return koren AST vyrazu, pri chybe NULL; kod chyby vrati
- *         parse_expr_status(): 2 syntaxe, 99 alokace (Spec 6, s. 18)
- *
- * **beware:** kod 99 znamena alokaci, ale nastavi ho i necekana hodnota v
- * tabulce - tu vsak prec_table nemuze dat, sama nese jen '<', '>' a '-'.
- *
- * @see parser_expr.h - kontrakt, vlastnictvi tokenu a TODO (#36)
+ * Enforces multiline-only trailing commas (comma.line < rpar.line).
  */
-Node* parse_expr(void)
+static Node* parse_arg_list_group(Parser* p)
+{
+    token_t lpar;
+    if (!parser_expect(p, TOKEN_LPAR, &lpar))
+        return NULL;
+
+    Pos pos = {lpar.line, lpar.col};
+    Node* group = parser_make_node(p, N_ARG_LIST, pos);
+    if (group == NULL)
+        return NULL;
+
+    ExprContext arg_ctx = {false, false, false};
+    if (parser_peek(p, 0).type != TOKEN_RPAR)
+    {
+        Node* first = parser_parse_expr(p, arg_ctx);
+        if (first == NULL)
+            return NULL;
+        list_append(&group->arg_list.args, first);
+
+        while (parser_peek(p, 0).type == TOKEN_COMMA)
+        {
+            token_t comma = parser_consume(p);
+            if (parser_peek(p, 0).type == TOKEN_RPAR)
+            {
+                if (comma.line >= parser_peek(p, 0).line)
+                {
+                    parser_set_error(p, 2);
+                    return NULL;
+                }
+                break;
+            }
+            Node* next_arg = parser_parse_expr(p, arg_ctx);
+            if (next_arg == NULL)
+                return NULL;
+            list_append(&group->arg_list.args, next_arg);
+        }
+    }
+
+    if (!parser_expect(p, TOKEN_RPAR, NULL))
+        return NULL;
+    return group;
+}
+
+static Node* parse_atom(Parser* p);
+
+/**
+ * @brief Parses an interpolated string (#146).
+ *
+ * The lexer hands over its text as TOKEN_STRING_LIT, $id as TOKEN_ID and
+ * ${...} as an ordinary expression between TOKEN_INTERP_EXPR_BEGIN and
+ * TOKEN_INTERP_EXPR_END (lexer.h), so text and $id are atoms and ${...} is a
+ * whole expression of its own. Nothing is evaluated or converted here, the
+ * parts only go into N_INTERP in source order.
+ */
+static Node* parse_interp(Parser* p)
+{
+    token_t begin = parser_consume(p);
+    Pos pos = {begin.line, begin.col};
+    Node* node = parser_make_node(p, N_INTERP, pos);
+    if (node == NULL)
+        return NULL;
+
+    ExprContext expr_ctx = {false, false, false};
+    for (;;)
+    {
+        token_t tok = parser_peek(p, 0);
+        if (p->code != 0)
+            return NULL;
+
+        Node* part;
+        switch (tok.type)
+        {
+        case TOKEN_INTERP_END:
+            parser_consume(p);
+            return node;
+
+        case TOKEN_STRING_LIT:
+        case TOKEN_ID:
+            /* the lexer never puts '(' right after $id, so an identifier is
+               never taken for a call here */
+            part = parse_atom(p);
+            break;
+
+        case TOKEN_INTERP_EXPR_BEGIN:
+            parser_consume(p);
+            part = parser_parse_expr(p, expr_ctx);
+            if (part != NULL && !parser_expect(p, TOKEN_INTERP_EXPR_END, NULL))
+                return NULL;
+            break;
+
+        default:
+            parser_set_error(p, 2);
+            return NULL;
+        }
+
+        if (part == NULL)
+            return NULL;
+        list_append(&node->interp.parts, part);
+    }
+}
+
+/**
+ * @brief Parses one atom: a literal, an identifier (with its argument
+ *        groups), an interpolated string or a structural if-expression.
+ *
+ * Parentheses are not atoms here - the precedence analysis shifts them as
+ * terminals of the table.
+ */
+static Node* parse_atom(Parser* p)
+{
+    token_t tok = parser_peek(p, 0);
+    if (p->code != 0)
+        return NULL;
+
+    Pos pos = {tok.line, tok.col};
+
+    switch (tok.type)
+    {
+    case TOKEN_INT_LIT:
+        tok = parser_consume(p);
+        return leaf_from(p, &tok);
+
+    case TOKEN_DOUBLE_LIT:
+        tok = parser_consume(p);
+        return leaf_from(p, &tok);
+
+    case TOKEN_STRING_LIT:
+    {
+        tok = parser_consume(p);
+        char* s = parser_take_arena_string(p, &tok);
+        if (s == NULL)
+            return NULL;
+        Node* n = parser_make_node(p, N_STRING_LIT, pos);
+        if (n != NULL)
+            n->string_lit.value = s;
+        return n;
+    }
+
+    case TOKEN_TRUE_LIT:
+    case TOKEN_FALSE_LIT:
+    {
+        bool value = tok.type == TOKEN_TRUE_LIT;
+        parser_consume(p);
+        Node* n = parser_make_node(p, N_BOOL_LIT, pos);
+        if (n != NULL)
+            n->bool_lit.value = value;
+        return n;
+    }
+
+    case TOKEN_ID:
+    {
+        tok = parser_consume(p);
+        char* name = parser_take_arena_string(p, &tok);
+        if (name == NULL)
+            return NULL;
+
+        if (parser_peek(p, 0).type != TOKEN_LPAR)
+        {
+            Node* id = parser_make_node(p, N_IDENT, pos);
+            if (id != NULL)
+                id->ident.name = name;
+            return id;
+        }
+
+        /* FUNEXP: every argument group right after the name is a call */
+        Node* call = parser_make_node(p, N_CALL, pos);
+        if (call == NULL)
+            return NULL;
+        call->call.name = name;
+        while (parser_peek(p, 0).type == TOKEN_LPAR)
+        {
+            Node* args = parse_arg_list_group(p);
+            if (args == NULL)
+                return NULL;
+            list_append(&call->call.arg_lists, args);
+        }
+        return call;
+    }
+
+    case TOKEN_IF:
+        return parser_parse_if_expr(p);
+
+    case TOKEN_INTERP_BEGIN:
+        return parse_interp(p);
+
+    default:
+        parser_set_error(p, 2);
+        return NULL;
+    }
+}
+
+/**
+ * @brief Attaches the postfix chain of '.member' and '(...)' argument groups
+ *        that follows an operand ('x.length', 'x.plus(12)', 'x.foo()(1)').
+ */
+static Node* parse_members(Parser* p, Node* expr)
+{
+    while (p->code == 0 && parser_peek(p, 0).type == TOKEN_DOT)
+    {
+        token_t dot = parser_consume(p);
+        token_t id_tok;
+        if (!parser_expect(p, TOKEN_ID, &id_tok))
+            return NULL;
+        char* member_name = parser_take_arena_string(p, &id_tok);
+        if (member_name == NULL)
+            return NULL;
+
+        Pos pos = {dot.line, dot.col};
+        Node* mem = parser_make_node(p, N_MEMBER, pos);
+        if (mem == NULL)
+            return NULL;
+        mem->member.receiver = expr;
+        mem->member.name = member_name;
+
+        while (parser_peek(p, 0).type == TOKEN_LPAR)
+        {
+            Node* args = parse_arg_list_group(p);
+            if (args == NULL)
+                return NULL;
+            list_append(&mem->member.arg_lists, args);
+        }
+        expr = mem;
+    }
+
+    return expr;
+}
+
+/** @brief Parses one operand: an atom followed by its postfix member chain. */
+static Node* parse_operand(Parser* p)
+{
+    Node* atom = parse_atom(p);
+    if (atom == NULL)
+        return NULL;
+    return parse_members(p, atom);
+}
+
+/**
+ * @brief Maps the token at the current position to its terminal of the table.
+ *
+ * @param at_end set when the expression is complete here and the token
+ *               belongs to the caller (a statement terminator, a closing
+ *               parenthesis this expression did not open, or a contextual
+ *               for-head keyword)
+ * @param out    the terminal to use, SYM_DOLLAR when at_end is true
+ * @return false with error 2 for a token that can neither continue nor end
+ *         an expression
+ */
+static bool classify(Parser* p, ExprContext ctx, bool after_operand,
+                     size_t open_parens, bool* at_end, sym_t* out)
+{
+    token_t tok = parser_peek(p, 0);
+    *at_end = false;
+    *out = SYM_DOLLAR;
+
+    /*
+    An operand that ended in a block (a branch body of an if-expression) has
+    just consumed the closing DEDENT, and the lexer emits no NEWLINE between
+    that DEDENT and the next token. The expression is complete at that point:
+    the token after it belongs to the enclosing construct, be it a statement
+    keyword, another operand or an operator. Blocks cannot start inside
+    brackets, so this can only happen at the top level of an expression.
+    */
+    if (after_operand && p->last_consumed_dedent && open_parens == 0)
+    {
+        *at_end = true;
+        return true;
+    }
+
+    switch (tok.type)
+    {
+    case TOKEN_EOF:
+    case TOKEN_NEWLINE:
+    case TOKEN_SEMICOLON:
+    case TOKEN_DEDENT:
+    case TOKEN_THEN:
+    case TOKEN_DO:
+    case TOKEN_ELSE:
+    case TOKEN_COMMA:
+    case TOKEN_ASSIGN:
+    case TOKEN_INTERP_EXPR_END: /* the '}' of ${...}, parse_interp's */
+        *at_end = true;
+        return true;
+
+    case TOKEN_RPAR:
+        /* A ')' closes a parenthesis of this expression only, any other one
+           terminates the expression for its caller */
+        if (open_parens == 0)
+        {
+            *at_end = true;
+            return true;
+        }
+        *out = SYM_RPAR;
+        return true;
+
+    case TOKEN_LPAR:
+        *out = SYM_LPAR;
+        return true;
+
+    case TOKEN_ID:
+        /* "to"/"until"/"by" are ordinary identifiers unless the expression
+           is already complete */
+        if (after_operand && tok.attr.str != NULL && ctx.stop_at_range_op &&
+            (strcmp(tok.attr.str, "to") == 0 ||
+             strcmp(tok.attr.str, "until") == 0))
+        {
+            *at_end = true;
+            return true;
+        }
+        if (after_operand && tok.attr.str != NULL && ctx.stop_at_by &&
+            strcmp(tok.attr.str, "by") == 0)
+        {
+            *at_end = true;
+            return true;
+        }
+        *out = SYM_ID;
+        return true;
+
+    case TOKEN_INT_LIT:
+    case TOKEN_DOUBLE_LIT:
+    case TOKEN_STRING_LIT:
+    case TOKEN_TRUE_LIT:
+    case TOKEN_FALSE_LIT:
+    case TOKEN_INTERP_BEGIN: /* the whole s"..." is one operand */
+        *out = SYM_ID;
+        return true;
+
+    case TOKEN_IF:
+        /* After a complete operand an 'if' opens the next guard of a for-head,
+           elsewhere it is an if-expression operand */
+        if (after_operand && ctx.stop_at_if)
+        {
+            *at_end = true;
+            return true;
+        }
+        *out = SYM_ID;
+        return true;
+
+    /* The lexer does not separate unary from binary +/- (lexer.h), the last
+       shifted terminal of this expression decides */
+    case TOKEN_PLUS:
+        *out = after_operand ? SYM_PLUS : SYM_UPLUS;
+        return true;
+    case TOKEN_MINUS:
+        *out = after_operand ? SYM_MINUS : SYM_UMINUS;
+        return true;
+    case TOKEN_NOT:
+        *out = SYM_NOT;
+        return true;
+    case TOKEN_MUL:
+        *out = SYM_MUL;
+        return true;
+    case TOKEN_DIV:
+        *out = SYM_DIV;
+        return true;
+    case TOKEN_LT:
+        *out = SYM_LT;
+        return true;
+    case TOKEN_LEQ:
+        *out = SYM_LEQ;
+        return true;
+    case TOKEN_GT:
+        *out = SYM_GT;
+        return true;
+    case TOKEN_GEQ:
+        *out = SYM_GEQ;
+        return true;
+    case TOKEN_EQ:
+        *out = SYM_EQ;
+        return true;
+    case TOKEN_NEQ:
+        *out = SYM_NEQ;
+        return true;
+    case TOKEN_AND:
+        *out = SYM_AND;
+        return true;
+    case TOKEN_OR:
+        *out = SYM_OR;
+        return true;
+
+    default:
+        parser_set_error(p, 2);
+        return false;
+    }
+}
+
+/**
+ * @brief Shifts one terminal: an operand is parsed in full, an operator is
+ *        consumed.
+ */
+static bool shift(Parser* p, stack_t* stack, sym_t shifted, size_t* open_parens)
+{
+    if (shifted == SYM_ID)
+    {
+        Node* operand = parse_operand(p);
+        if (operand == NULL)
+            return false;
+        const item_t item = {.kind = IT_TERM, .sym = SYM_ID, .node = operand};
+        return push(stack, item);
+    }
+
+    token_t tok = parser_consume(p);
+    const item_t item = {.kind = IT_TERM, .sym = shifted, .token = tok};
+
+    if (shifted == SYM_LPAR)
+    {
+        (*open_parens)++;
+    }
+    else if (shifted == SYM_RPAR && *open_parens > 0)
+    {
+        (*open_parens)--;
+    }
+
+    return push(stack, item);
+}
+
+/**
+ * Precedence syntactic analysis of one expression (Zadani 2.2, p.4). The
+ * stack starts with $, the table decides shift/reduce against the current
+ * token, and a '>' reduces the handle above the topmost mark. The expression
+ * is accepted when the stack holds $ and exactly one E and the next token
+ * belongs to the caller.
+ */
+Node* parser_parse_expr(Parser* p, ExprContext ctx)
 {
     stack_t stack = {0};
     Node* result = NULL;
-
-    error_code = 0;
-    expect_operand = true;
-
-    /* TODO: prvni token ma byt podle kontraktu drzet uz volajici */
-    current = lexer_next_token();
+    bool expect_operand = true;
+    size_t open_parens = 0;
 
     const item_t bottom = {
-        .kind = IT_TERM,
-        .sym = SYM_DOLLAR,
-        .token = {.type = TOKEN_COUNT}
-    };
+        .kind = IT_TERM, .sym = SYM_DOLLAR, .token = {.type = TOKEN_COUNT}};
 
     if (!push(&stack, bottom))
     {
-        error_code = 99;
+        parser_set_error(p, 99);
         return parse_expr_cleanup(&stack, NULL);
     }
 
-    do
+    for (;;)
     {
+        if (p->code != 0)
+        {
+            return parse_expr_cleanup(&stack, NULL);
+        }
+
+        /*
+        A member chain on a parenthesized operand: '(a + b).toString',
+        '1 + ("ab").length' and '(("ab").length)'. The dot is not a terminal of
+        the table, so it is handled here, right after the ')' that closes the
+        operand: only that '( E )' (or the Unit '()') is reduced, the chain is
+        attached to the resulting E and the E stays an operand of whatever
+        surrounds it (#193). Rule 2 leaves no node for the parentheses, which
+        is why this cannot live in parse_operand() - that one only ever sees an
+        atom.
+        */
+        if (!expect_operand && parser_peek(p, 0).type == TOKEN_DOT)
+        {
+            if (top(&stack).kind != IT_TERM || top(&stack).sym != SYM_RPAR)
+            {
+                parser_set_error(p, 2);
+                return parse_expr_cleanup(&stack, NULL);
+            }
+            if (!reduce(p, &stack))
+                return parse_expr_cleanup(&stack, NULL);
+            Node* receiver = parse_members(p, top(&stack).node);
+            if (receiver == NULL)
+                return parse_expr_cleanup(&stack, NULL);
+            stack.items[stack.len - 1].node = receiver;
+            continue;
+        }
+
+        bool at_end;
+        sym_t shifted;
+        if (!classify(p, ctx, !expect_operand, open_parens, &at_end, &shifted))
+        {
+            return parse_expr_cleanup(&stack, NULL);
+        }
+
         const sym_t highest = highest_terminal(&stack).sym;
-        const sym_t shifted = map(current.type, expect_operand);
+
+        if (at_end)
+        {
+            /* The expression is over where the caller expects it to be, so
+               every handle still on the stack is reduced now, an operator
+               left waiting for its operand ('a +') has no rule and fails */
+            while (highest_terminal(&stack).sym != SYM_DOLLAR)
+            {
+                if (!reduce(p, &stack))
+                    return parse_expr_cleanup(&stack, NULL);
+            }
+
+            if (stack.len != 2 || top(&stack).kind != IT_NONTERM)
+            {
+                parser_set_error(p, 2);
+                return parse_expr_cleanup(&stack, NULL);
+            }
+            result = top(&stack).node;
+            return parse_expr_cleanup(&stack, result);
+        }
 
         switch (prec_table[highest][shifted])
         {
         case '=':
-            if (!push(&stack, (item_t){.kind = IT_TERM, .sym = shifted, .token = current}))
-            {
-                error_code = 99;
-                return parse_expr_cleanup(&stack, result);
-            }
-            consume(shifted);
+            if (!shift(p, &stack, shifted, &open_parens))
+                return parse_expr_cleanup(&stack, NULL);
+            expect_operand = !(shifted == SYM_ID || shifted == SYM_RPAR);
             break;
 
         case '<':
-            if (!shift_with_mark(&stack, shifted, current))
-            {
-                error_code = 99;
-                return parse_expr_cleanup(&stack, result);
-            }
-            consume(shifted);
+            if (!insert_mark(&stack) ||
+                !shift(p, &stack, shifted, &open_parens))
+                return parse_expr_cleanup(&stack, NULL);
+            expect_operand = !(shifted == SYM_ID || shifted == SYM_RPAR);
             break;
 
         case '>':
-            if (!reduce(&stack))
-            {
-                return parse_expr_cleanup(&stack, result);
-            }
+            if (!reduce(p, &stack))
+                return parse_expr_cleanup(&stack, NULL);
             break;
 
         case '-':
-            error_code = 2;
-            return parse_expr_cleanup(&stack, result);
+            /* Empty cell: a construct the grammar does not allow. R1 of
+               docs/precedencni_tabulka.md - every empty cell is error 2. */
+            parser_set_error(p, 2);
+            return parse_expr_cleanup(&stack, NULL);
 
         default:
             assert(false);
-            error_code = 99;
-            return parse_expr_cleanup(&stack, result);
+            parser_set_error(p, 99);
+            return parse_expr_cleanup(&stack, NULL);
         }
     }
-    while (!(map(current.type, expect_operand) == SYM_DOLLAR
-        && highest_terminal(&stack).sym == SYM_DOLLAR));
+}
 
-    /* Pojistka z R3 (docs/precedencni_tabulka.md): na zasobniku ma stat
-       zarazka a presne jedno E, jinak nemame z ceho vzit koren vyrazu. */
-
-    if (stack.len != 2 || top(&stack).kind != IT_NONTERM)
+/**
+ * Returns true when the token can begin an expression, the structural parser
+ * uses it to decide whether a line or block continues.
+ */
+bool parser_can_start_expr(token_type_t t)
+{
+    switch (t)
     {
-        error_code = 2;
-        return parse_expr_cleanup(&stack, NULL);
+    case TOKEN_ID:
+    case TOKEN_INT_LIT:
+    case TOKEN_DOUBLE_LIT:
+    case TOKEN_STRING_LIT:
+    case TOKEN_TRUE_LIT:
+    case TOKEN_FALSE_LIT:
+    case TOKEN_LPAR:
+    case TOKEN_MINUS:
+    case TOKEN_NOT:
+    case TOKEN_IF:
+    case TOKEN_INTERP_BEGIN:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/** Result of the last parse_expr() call, for the one-shot entry below */
+static int one_shot_status;
+
+/**
+ * Parses exactly one expression from the current lexer position for callers
+ * that hold no Parser of their own (the unit tests of the expression core).
+ * The expression must be followed by a line end, so an input holding more
+ * than one expression is still a syntax error.
+ */
+Node* parse_expr(void)
+{
+    Parser p = {0};
+    p.at_logical_line_start = true;
+    ExprContext ctx = {false, false, false};
+
+    Node* root = parser_parse_expr(&p, ctx);
+    if (root != NULL && p.code == 0)
+    {
+        token_type_t next = parser_peek(&p, 0).type;
+        if (next != TOKEN_NEWLINE && next != TOKEN_EOF &&
+            next != TOKEN_SEMICOLON && next != TOKEN_DEDENT)
+        {
+            parser_set_error(&p, 2);
+        }
     }
 
-    result = top(&stack).node;
-    return parse_expr_cleanup(&stack, result);
+    parser_release(&p);
+    one_shot_status = p.code;
+    return p.code == 0 ? root : NULL;
+}
+
+/** Error code of the last parse_expr(): 0, 2 (syntax) or 99 (internal) */
+int parse_expr_status(void)
+{
+    return one_shot_status;
 }

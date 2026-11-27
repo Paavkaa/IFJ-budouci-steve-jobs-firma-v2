@@ -81,13 +81,13 @@ typedef struct
 typedef enum
 {
     /** top level */
-    N_PROGRAM,     /**< the whole program: its top-level nodes */
-    N_FUNC_DEF,    /**< function definition, is_main marks @main */
-    N_PARAM_LIST,  /**< one parenthesized group of parameters */
-    N_ARG_LIST,    /**< one parenthesized group of call arguments */
-    N_PARAM,       /**< one parameter: name plus declared type */
-    N_EXT_BLOCK,   /**< extension block, EXTKW only */
-    N_EXT_METHOD,  /**< extension method, EXTKW only */
+    N_PROGRAM,    /**< the whole program: its top-level nodes */
+    N_FUNC_DEF,   /**< function definition, is_main marks @main */
+    N_PARAM_LIST, /**< one parenthesized group of parameters */
+    N_ARG_LIST,   /**< one parenthesized group of call arguments */
+    N_PARAM,      /**< one parameter: name plus declared type */
+    N_EXT_BLOCK,  /**< extension block, EXTKW only */
+    N_EXT_METHOD, /**< extension method, EXTKW only */
 
     /** statements */
     N_VAR_DEF,     /**< val/var definition with initializer */
@@ -101,17 +101,22 @@ typedef enum
     N_BLOCK,       /**< indented block of statements */
 
     /** expressions */
-    N_INT_LIT,     /**< integer literal */
-    N_DOUBLE_LIT,  /**< double literal */
-    N_STRING_LIT,  /**< string literal */
-    N_BOOL_LIT,    /**< true or false literal, BOOLTHEN only */
-    N_IDENT,       /**< identifier use */
-    N_BIN_OP,      /**< binary operator application */
-    N_UNARY_OP,    /**< unary operator, '!' needs BOOLTHEN */
-    N_CALL,        /**< call as an expression, legal only with FUNEXP */
-    N_MEMBER,      /**< dot member access, VALMEM; EXTKW calls too */
-    N_IF_EXPR,     /**< if used as an expression, CONTROL only */
-    N_CAST         /**< explicit conversion, no grammar rule emits it yet */
+    N_INT_LIT,    /**< integer literal */
+    N_DOUBLE_LIT, /**< double literal */
+    N_STRING_LIT, /**< string literal */
+    N_BOOL_LIT,   /**< true or false literal, BOOLTHEN only */
+    /** identifier use; the literal () of type Unit has no node of its own,
+     * the parser writes it as N_IDENT with the name "()" (UNIT_LITERAL_NAME,
+     * #153) */
+    N_IDENT,
+    N_BIN_OP,   /**< binary operator application */
+    N_UNARY_OP, /**< unary operator, '!' needs BOOLTHEN */
+    N_CALL,     /**< call as an expression, legal only with FUNEXP */
+    N_MEMBER,   /**< dot member access, VALMEM; EXTKW calls too */
+    N_IF_EXPR,  /**< if used as an expression, CONTROL only */
+    N_CAST,     /**< explicit conversion, no grammar rule emits it yet */
+    /** s"..." and s"""...""" (INTERPOLATEDS, Spec 5.6, p.13, #146) */
+    N_INTERP
 } NodeKind;
 
 /**
@@ -133,6 +138,14 @@ struct Node
 {
     NodeKind kind;
     Pos pos;
+    /** Type of an expression node (N_INT_LIT .. N_CAST) as resolved by
+     * semantic analysis, TY_UNKNOWN until then; codegen picks instructions by
+     * it. A statement that carries a value has one too: N_EXPR_STMT and
+     * N_CALL_STMT, N_BLOCK, whose value is the result of the block
+     * (Spec 2.3, p.6, rule 2), and N_VAR_DEF, which gets the type of the
+     * variable it defines. The remaining statements and the top-level nodes
+     * always stay TY_UNKNOWN, so never read it on those kinds. */
+    Type type;
     Node* next; /**< List link, meaningful while the node is in a List */
 
     union
@@ -144,11 +157,11 @@ struct Node
         struct
         {
             const char* name;
-            List param_lists;   /**< the paren groups, PARAMLISTS */
-            Type ret_type;      /**< valid only with has_ret_type */
+            List param_lists; /**< the paren groups, PARAMLISTS */
+            Type ret_type;    /**< valid only with has_ret_type */
             bool has_ret_type;
             Node* body;
-            bool is_main;       /**< an @main annotation was seen */
+            bool is_main; /**< an @main annotation was seen */
         } func_def;
         struct
         {
@@ -171,17 +184,17 @@ struct Node
         struct
         {
             const char* name;
-            List param_lists;   /**< the paren groups, PARAMLISTS */
-            Type ret_type;      /**< valid only with has_ret_type */
+            List param_lists; /**< the paren groups, PARAMLISTS */
+            Type ret_type;    /**< valid only with has_ret_type */
             bool has_ret_type;
             Node* body;
         } ext_method;
 
         struct
         {
-            bool is_var;        /**< var rather than val, i.e. mutable */
+            bool is_var; /**< var rather than val, i.e. mutable */
             const char* name;
-            Type ann_type;      /**< valid only with has_annotation */
+            Type ann_type; /**< valid only with has_annotation */
             bool has_annotation;
             Node* init;
         } var_def;
@@ -193,7 +206,7 @@ struct Node
         struct
         {
             const char* name;
-            List arg_lists;     /**< the argument groups, PARAMLISTS */
+            List arg_lists; /**< the argument groups, PARAMLISTS */
         } call_stmt;
         struct
         {
@@ -213,12 +226,12 @@ struct Node
         } while_stmt;
         struct
         {
-            const char* name;   /**< control variable */
+            const char* name; /**< control variable */
             Node* from;
             RangeOp range;
             Node* to;
-            Node* step;         /**< the "by" step, only after "to" */
-            List guards;        /**< the if-guards of the generator */
+            Node* step;  /**< the "by" step, only after "to" */
+            List guards; /**< the if-guards of the generator */
             Node* body;
         } for_stmt;
         struct
@@ -259,13 +272,13 @@ struct Node
         struct
         {
             const char* name;
-            List arg_lists;     /**< the argument groups, PARAMLISTS */
+            List arg_lists; /**< the argument groups, PARAMLISTS */
         } call;
         struct
         {
             Node* receiver;
             const char* name;
-            List arg_lists;     /**< empty for a VALMEM member */
+            List arg_lists; /**< empty for a VALMEM member */
         } member;
         struct
         {
@@ -276,11 +289,20 @@ struct Node
             Type from, to;
             Node* operand;
         } cast;
+        /* The parts in source order: N_STRING_LIT for the text (decoded,
+         * "$$" already '$', never empty), N_IDENT for $id and any expression
+         * for ${...}. No parts at all is s"", the empty string. */
+        struct
+        {
+            List parts;
+        } interp;
     };
 };
 
 /**
  * @brief Allocates a zeroed node of its given kind at line:col.
+ *
+ * The new node has type TY_UNKNOWN.
  *
  * @param kind node kind, decides which union member is the valid one
  * @param line source line the construct starts on

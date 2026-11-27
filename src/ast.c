@@ -22,8 +22,8 @@ Autori: xpytlia00 - Adam Pytlik
 /** One arena block: cap usable bytes in data, chained to the older block. */
 typedef struct Block
 {
-    struct Block* prev; /**< older block, NULL at the end of the chain */
-    size_t cap;         /**< size of data */
+    struct Block* prev;   /**< older block, NULL at the end of the chain */
+    size_t cap;           /**< size of data */
     unsigned char data[]; /**< the bump area */
 } Block;
 
@@ -82,6 +82,7 @@ Node* ast_new(NodeKind kind, int line, int col)
     n->kind = kind;
     n->pos.line = line;
     n->pos.col = col;
+    n->type = TY_UNKNOWN;
     return n;
 }
 
